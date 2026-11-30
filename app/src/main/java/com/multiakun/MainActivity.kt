@@ -12,18 +12,36 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import com.multiakun.net.Connectivity
 import com.multiakun.ui.AppTheme
 import com.multiakun.ui.MainScreen
+import com.multiakun.ui.OfflineDialog
+import com.multiakun.ui.SplashScreen
 import com.multiakun.ui.UnsupportedScreen
+import com.multiakun.ui.UpdateDialogs
+import com.multiakun.update.AppState
+import com.multiakun.update.UpdateController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @SuppressLint("RequiresFeature")
 class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pool: WebViewPool? = null
+    private var updates: UpdateController? = null
     private val generation = mutableIntStateOf(0)
+    private var online by mutableStateOf(true)
+    private var retrying by mutableStateOf(false)
 
     private val filePicker =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -68,21 +86,72 @@ class MainActivity : ComponentActivity() {
         cleanPending(store)
         val views = WebViewPool(this, store, ::chooseFile) { generation.intValue++ }
         pool = views
+        val updater = UpdateController(this, lifecycleScope)
+        updates = updater
+        val coldStart = savedInstanceState == null
         setContent {
             AppTheme {
-                MainScreen(
-                    store = store,
-                    pool = views,
-                    generation = generation.intValue,
-                    onThemeChange = { mode ->
-                        if (mode != store.theme) {
-                            store.theme = mode
-                            recreate()
-                        }
-                    },
-                    onExit = ::finishToBackground,
-                )
+                var splash by rememberSaveable { mutableStateOf(coldStart) }
+                if (splash) {
+                    SplashScreen { splash = false }
+                } else {
+                    MainScreen(
+                        store = store,
+                        pool = views,
+                        updates = updater,
+                        generation = generation.intValue,
+                        onThemeChange = { mode ->
+                            if (mode != store.theme) {
+                                store.theme = mode
+                                recreate()
+                            }
+                        },
+                        onExit = ::finishToBackground,
+                    )
+                    if (online) {
+                        UpdateDialogs(updater)
+                    } else {
+                        OfflineDialog(retrying, ::retry)
+                    }
+                }
             }
+        }
+        watchConnection()
+    }
+
+    /** Memeriksa internet berkala selama app tampil. */
+    private fun watchConnection() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var failures = 0
+                while (true) {
+                    if (Connectivity.isOnline()) {
+                        failures = 0
+                        onOnline()
+                        delay(ONLINE_INTERVAL_MS)
+                    } else {
+                        // Dua kegagalan berturut-turut agar dialog tidak berkedip.
+                        if (++failures >= 2) online = false
+                        delay(OFFLINE_INTERVAL_MS)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onOnline() {
+        if (!online) {
+            online = true
+            pool?.reloadFailed()
+        }
+        updates?.autoCheck()
+    }
+
+    private fun retry() {
+        lifecycleScope.launch {
+            retrying = true
+            if (Connectivity.isOnline()) onOnline()
+            retrying = false
         }
     }
 
@@ -110,13 +179,33 @@ class MainActivity : ComponentActivity() {
         moveTaskToBack(true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        AppState.visible = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updates?.reload()
+    }
+
     override fun onPause() {
         pool?.flush()
         super.onPause()
     }
 
+    override fun onStop() {
+        AppState.visible = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
         pool?.destroyAll()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val ONLINE_INTERVAL_MS = 15_000L
+        const val OFFLINE_INTERVAL_MS = 3_000L
     }
 }

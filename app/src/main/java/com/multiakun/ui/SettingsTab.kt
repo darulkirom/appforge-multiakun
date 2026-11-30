@@ -1,0 +1,154 @@
+package com.multiakun.ui
+
+import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.pm.PackageInfoCompat
+import com.multiakun.R
+import com.multiakun.ThemeMode
+import com.multiakun.update.CheckResult
+import com.multiakun.update.UpdateController
+import java.util.Date
+
+@Composable
+fun SettingsTab(
+    modifier: Modifier,
+    theme: ThemeMode,
+    activeName: String,
+    updates: UpdateController,
+    onTheme: () -> Unit,
+    onPasteLink: () -> Unit,
+    onWebView: () -> Unit,
+) {
+    var about by remember { mutableStateOf(false) }
+    val themeLabel = when (theme) {
+        ThemeMode.SYSTEM -> R.string.theme_system
+        ThemeMode.LIGHT -> R.string.theme_light
+        ThemeMode.DARK -> R.string.theme_dark
+    }
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        Header(R.string.section_display)
+        Item(stringResource(R.string.theme), stringResource(themeLabel), onTheme)
+        Item(
+            stringResource(R.string.paste_link),
+            stringResource(R.string.paste_link_for, activeName),
+            onPasteLink,
+        )
+        Item(stringResource(R.string.webview_info), null, onWebView)
+        HorizontalDivider()
+        Header(R.string.section_app)
+        Item(stringResource(R.string.about), null) { about = true }
+        UpdateItem(updates)
+    }
+    if (about) AboutDialog { about = false }
+}
+
+@Composable
+private fun UpdateItem(updates: UpdateController) {
+    val context = LocalContext.current
+    val progress = updates.progress
+    val release = updates.available
+    val error = updates.error
+    val scheduled = updates.scheduledAt > 0 && progress == null
+    val status = when {
+        updates.checking -> stringResource(R.string.update_checking)
+        progress != null -> stringResource(R.string.update_downloading, progress)
+        scheduled -> stringResource(
+            R.string.update_scheduled,
+            DateFormat.format("dd/MM HH:mm", Date(updates.scheduledAt)).toString(),
+        )
+        error != null -> stringResource(R.string.update_failed, error)
+        release != null -> stringResource(R.string.update_available, release.version)
+        updates.result == CheckResult.LATEST -> stringResource(R.string.update_latest)
+        updates.result == CheckResult.FAILED -> stringResource(R.string.update_check_failed)
+        else -> stringResource(R.string.update_tap)
+    }
+    ListItem(
+        modifier = Modifier.clickable(enabled = progress == null) {
+            if (updates.ready) {
+                updates.installReady()
+            } else if (release != null) {
+                updates.showPrompt()
+            } else {
+                updates.check(manual = true)
+            }
+        },
+        headlineContent = { Text(stringResource(R.string.update_check)) },
+        supportingContent = { Text(status) },
+        trailingContent = if (scheduled) {
+            {
+                TextButton(onClick = { updates.cancelSchedule() }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        } else {
+            null
+        },
+    )
+    // Pastikan status tersimpan terbaru saat tab dibuka.
+    remember(context) { updates.reload() }
+}
+
+@Composable
+private fun Header(title: Int) {
+    Text(
+        stringResource(title),
+        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleSmall,
+    )
+}
+
+@Composable
+private fun Item(title: String, subtitle: String?, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        headlineContent = { Text(title) },
+        supportingContent = if (subtitle != null) {
+            { Text(subtitle) }
+        } else {
+            null
+        },
+    )
+}
+
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.about)) },
+        text = {
+            Text(
+                stringResource(
+                    R.string.about_body,
+                    stringResource(R.string.app_name),
+                    info.versionName.orEmpty(),
+                    PackageInfoCompat.getLongVersionCode(info),
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
+}

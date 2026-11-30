@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Nomor build dari GitHub Actions; harus sama dengan angka terakhir tag rilis.
+val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 0
+
 android {
     namespace = "com.multiakun"
     compileSdk = 36
@@ -12,8 +15,8 @@ android {
         applicationId = "com.multiakun"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.3.1"
+        versionCode = 100 + buildNumber
+        versionName = "1.4.$buildNumber"
     }
 
     buildTypes {
@@ -41,5 +44,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.webkit:webkit:1.18.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 }

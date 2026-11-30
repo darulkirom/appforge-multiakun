@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_accounts">Akun</string>
+    <string name="tab_settings">Pengaturan</string>
+
+    <string name="offline_title">Tidak ada internet</string>
+    <string name="offline_body">Aplikasi hanya bisa dipakai saat tersambung ke internet. Periksa koneksi atau kuotamu.</string>
+    <string name="offline_checking">Memeriksa…</string>
+    <string name="offline_retry">Coba lagi</string>
+
+    <string name="section_display">Tampilan dan akun</string>
+    <string name="section_app">Aplikasi</string>
+    <string name="paste_link_for">Untuk akun %1$s</string>
+    <string name="about">Tentang versi</string>
+    <string name="about_body">%1$s\nVersi %2$s (kode %3$d)\n\nAplikasi tidak resmi untuk membuka claude.ai dengan beberapa akun.</string>
+
+    <string name="update_check">Cek pembaruan</string>
+    <string name="update_tap">Ketuk untuk memeriksa</string>
+    <string name="update_checking">Memeriksa…</string>
+    <string name="update_latest">Sudah versi terbaru</string>
+    <string name="update_check_failed">Gagal memeriksa pembaruan</string>
+    <string name="update_available">Versi %1$s tersedia</string>
+    <string name="update_downloading">Mengunduh %1$d%%</string>
+    <string name="update_scheduled">Dijadwalkan %1$s</string>
+    <string name="update_failed">Update gagal: %1$s</string>
+
+    <string name="update_title">Update tersedia</string>
+    <string name="update_body">Versi %1$s (%2$s). Unduhan berjalan di latar belakang lalu dipasang. Saat dipasang, aplikasi akan tertutup.</string>
+    <string name="update_now">Update sekarang</string>
+    <string name="update_schedule">Jadwalkan</string>
+    <string name="update_later">Nanti</string>
+    <string name="update_ready_title">Update siap dipasang</string>
+    <string name="update_ready_body">Unduhan selesai. Pasang sekarang?</string>
+    <string name="update_install">Pasang</string>
+    <string name="update_allow_install">Izinkan Multi Akun memasang aplikasi, lalu tekan update lagi.</string>
+
+    <string name="releases_api" translatable="false">https://api.github.com/repos/darulkirom/appforge-multiakun/releases/latest</string>
+</resources>

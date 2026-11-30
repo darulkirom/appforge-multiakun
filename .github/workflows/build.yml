@@ -12,6 +12,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +30,14 @@ jobs:
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
+
+      - name: Generate splash video
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg python3-pil > /dev/null
+          mkdir -p app/src/main/res/raw
+          /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
+          ls -l app/src/main/res/raw
 
       - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace
@@ -75,5 +85,5 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
+          tag_name: v1.4.${{ github.run_number }}
           files: out/MultiAkun.apk

@@ -3,6 +3,7 @@ package com.multiakun
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +12,7 @@ import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -29,6 +31,7 @@ class WebViewPool(
 ) {
     private val views = HashMap<String, WebView>()
     private val lastProbe = HashMap<String, Long>()
+    private val failed = HashSet<String>()
     private val handler = Handler(Looper.getMainLooper())
     private val script by lazy {
         context.resources.openRawResource(R.raw.probe).bufferedReader().use { it.readText() }
@@ -103,6 +106,9 @@ class WebViewPool(
         if (id in views) probe(id, force = true) else get(id)
     }
 
+    /** Muat ulang hanya halaman yang gagal dimuat, setelah internet kembali. */
+    fun reloadFailed() = failed.toList().forEach { views[it]?.reload() }
+
     private fun client(id: String) = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame || isInternal(request.url)) return false
@@ -110,6 +116,18 @@ class WebViewPool(
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                 .onFailure { Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show() }
             return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            failed.remove(id)
+        }
+
+        override fun onReceivedError(
+            view: WebView,
+            request: WebResourceRequest,
+            error: WebResourceError,
+        ) {
+            if (request.isForMainFrame) failed.add(id)
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -126,6 +144,7 @@ class WebViewPool(
 
     private fun destroy(id: String) {
         lastProbe.remove(id)
+        failed.remove(id)
         views.remove(id)?.let { view ->
             view.url?.takeIf { isRestorable(Uri.parse(it)) }?.let { store.setLastUrl(id, it) }
             (view.parent as? ViewGroup)?.removeView(view)

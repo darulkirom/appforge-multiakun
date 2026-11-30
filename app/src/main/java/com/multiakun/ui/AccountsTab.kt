@@ -22,7 +22,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +47,8 @@ import com.multiakun.Status
 import java.util.Date
 
 @Composable
-fun AccountDrawer(
+fun AccountsTab(
+    modifier: Modifier,
     accounts: List<Account>,
     activeId: String,
     info: (String) -> AccountInfo,
@@ -59,50 +59,43 @@ fun AccountDrawer(
     onDelete: (Account) -> Unit,
     onAdd: () -> Unit,
 ) {
-    ModalDrawerSheet {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-            Text(
-                stringResource(R.string.accounts),
-                Modifier.padding(12.dp),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            accounts.forEach { account ->
-                key(account.id) {
-                    val state = info(account.id)
-                    NavigationDrawerItem(
-                        icon = {
-                            Avatar(
-                                account.name,
-                                stringResource(R.string.profile_of, account.name),
-                                state.photo,
-                            ) { onProfile(account) }
-                        },
-                        label = { AccountLabel(account.name, state) },
-                        badge = {
-                            AccountMenu(
-                                account.name,
-                                onEdit = { onEdit(account) },
-                                onRefresh = { onRefresh(account) },
-                                onDelete = { onDelete(account) },
-                            )
-                        },
-                        selected = account.id == activeId,
-                        onClick = { onSelect(account) },
-                    )
-                }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+        accounts.forEach { account ->
+            key(account.id) {
+                val state = info(account.id)
+                NavigationDrawerItem(
+                    icon = {
+                        Avatar(
+                            account.name,
+                            stringResource(R.string.profile_of, account.name),
+                            state.photo,
+                        ) { onProfile(account) }
+                    },
+                    label = { AccountLabel(account.name, state) },
+                    badge = {
+                        AccountMenu(
+                            account.name,
+                            onEdit = { onEdit(account) },
+                            onRefresh = { onRefresh(account) },
+                            onDelete = { onDelete(account) },
+                        )
+                    },
+                    selected = account.id == activeId,
+                    onClick = { onSelect(account) },
+                )
             }
-            NavigationDrawerItem(
-                icon = { Icon(Icons.Default.Add, null) },
-                label = { Text(stringResource(R.string.add_account)) },
-                selected = false,
-                onClick = onAdd,
-            )
-            Text(
-                stringResource(R.string.unofficial),
-                Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
+        NavigationDrawerItem(
+            icon = { Icon(Icons.Default.Add, null) },
+            label = { Text(stringResource(R.string.add_account)) },
+            selected = false,
+            onClick = onAdd,
+        )
+        Text(
+            stringResource(R.string.unofficial),
+            Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
