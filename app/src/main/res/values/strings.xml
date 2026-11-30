@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Multi Akun</string>
+    <string name="home_url" translatable="false">https://claude.ai/</string>
+
+    <string name="accounts">Daftar akun</string>
+    <string name="unofficial">Aplikasi tidak resmi. Halaman yang dimuat adalah claude.ai.</string>
+    <string name="default_account">Akun %1$d</string>
+    <string name="add_account">Tambah akun</string>
+    <string name="rename">Ganti nama</string>
+    <string name="delete">Hapus</string>
+    <string name="reload">Muat ulang</string>
+    <string name="menu">Menu</string>
+    <string name="paste_link">Tempel tautan masuk</string>
+    <string name="paste_link_hint">Salin tautan masuk dari email, lalu tempel di sini agar akun ini yang masuk.</string>
+    <string name="link_label">Tautan https://claude.ai/…</string>
+    <string name="link_invalid">Hanya tautan https://claude.ai yang diterima.</string>
+    <string name="account_name">Nama akun</string>
+    <string name="delete_confirm">Hapus \"%1$s\"? Sesi login akun ini di aplikasi akan dihapus.</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Batal</string>
+    <string name="unsupported">Android System WebView di HP ini belum mendukung profil terpisah. Perbarui Android System WebView (atau Chrome) lewat Play Store, lalu buka lagi.</string>
+    <string name="no_app">Tidak ada aplikasi untuk membuka ini.</string>
+</resources>

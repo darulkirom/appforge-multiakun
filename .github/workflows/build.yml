@@ -1,0 +1,79 @@
+name: Build MultiAkun APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Prepare Android SDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null || echo "sdkmanager dilewati"
+
+      - name: Build release APK
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Prepare AOSP testkey
+        run: |
+          set -o pipefail
+          mkdir -p keys
+          valid() {
+            openssl x509 -in keys/testkey.x509.pem -noout 2>/dev/null &&
+            openssl pkcs8 -inform DER -nocrypt -in keys/testkey.pk8 -out /dev/null 2>/dev/null
+          }
+          for ref in refs/heads/main refs/heads/master refs/heads/android14-release; do
+            for f in testkey.pk8 testkey.x509.pem; do
+              curl -fsSL --retry 3 "https://android.googlesource.com/platform/build/+/$ref/target/product/security/$f?format=TEXT" | base64 -d > "keys/$f" || break
+            done
+            if valid; then echo "testkey siap"; exit 0; fi
+          done
+          for ref in master main; do
+            for f in testkey.pk8 testkey.x509.pem; do
+              curl -fsSL --retry 3 "https://raw.githubusercontent.com/aosp-mirror/platform_build/$ref/target/product/security/$f" -o "keys/$f" || break
+            done
+            if valid; then echo "testkey siap"; exit 0; fi
+          done
+          echo "::error::testkey AOSP gagal disiapkan"
+          exit 1
+
+      - name: Zipalign and sign
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir -p out
+          "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk out/aligned.apk
+          "$BT/apksigner" sign --key keys/testkey.pk8 --cert keys/testkey.x509.pem \
+            --v4-signing-enabled false --out out/MultiAkun.apk out/aligned.apk
+          rm out/aligned.apk
+          "$BT/apksigner" verify --verbose out/MultiAkun.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MultiAkun-apk
+          path: out/MultiAkun.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          files: out/MultiAkun.apk
