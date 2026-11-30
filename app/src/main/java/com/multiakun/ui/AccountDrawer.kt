@@ -131,7 +131,8 @@ private fun AccountLabel(name: String, info: AccountInfo) {
         )
         info.limitedModels.isNotEmpty() ->
             stringResource(R.string.detail_model, info.limitedModels)
-        info.status == Status.AVAILABLE -> stringResource(R.string.detail_used, info.percent)
+        info.status == Status.AVAILABLE && info.percent >= 0 ->
+            stringResource(R.string.detail_used, info.percent)
         else -> null
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

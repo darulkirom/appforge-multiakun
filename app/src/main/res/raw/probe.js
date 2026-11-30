@@ -1,6 +1,55 @@
 (async () => {
   if (location.origin !== 'https://claude.ai' || !window.multiakunBridge) return;
-  const out = { loggedOut: false, usage: null, avatar: null };
+  // Pesan limit di halaman, mis. "Anda kehabisan pesan gratis sampai 18.00".
+  const LIMIT = /^(anda (telah |sudah )?kehabisan pesan|you(['’]re| are) out of (free |extra )?(messages|usage)|you(['’]ve| have) (hit|reached) your [a-z0-9 -]{0,30}limit)/i;
+  const TIME = /(?:sampai|hingga|until|resets?(?: at)?)\s*(?:pukul\s*)?(\d{1,2})(?:[.:](\d{2}))?\s*([ap]\.?m\.?)?(?![\d\/])/i;
+  // Isi chat, ketikan, dan daftar riwayat diabaikan agar tidak salah deteksi.
+  const SKIP = '[data-testid="user-message"], .font-claude-message, .font-claude-response, [data-is-streaming], [contenteditable="true"], textarea, pre, code, nav';
+
+  const resetTime = (text) => {
+    const m = text.match(TIME);
+    if (!m) return 0;
+    let hour = Number(m[1]);
+    const minute = Number(m[2] || 0);
+    const half = (m[3] || '').toLowerCase().charAt(0);
+    if (half) hour = (hour % 12) + (half === 'p' ? 12 : 0);
+    if (hour > 23 || minute > 59) return 0;
+    const date = new Date();
+    date.setHours(hour, minute, 0, 0);
+    // Jam yang sudah lewat dianggap besok hanya jika jaraknya masuk akal (maks. 12 jam).
+    const tomorrow = date.getTime() + 86400000;
+    return date.getTime() < Date.now() && tomorrow - Date.now() <= 43200000 ? tomorrow : date.getTime();
+  };
+  const findBanner = () => {
+    for (const el of document.querySelectorAll('div, p, span')) {
+      const raw = el.textContent;
+      if (!raw || raw.length > 200) continue;
+      const text = raw.replace(/\s+/g, ' ').trim();
+      if (LIMIT.test(text) && !el.closest(SKIP)) return { resetAt: resetTime(text) };
+    }
+    return null;
+  };
+  const send = (data) => window.multiakunBridge.postMessage(JSON.stringify(data));
+
+  // Pantau pesan limit yang muncul saat sedang chat, tanpa permintaan jaringan.
+  if (!window.multiakunWatch) {
+    let pending = false;
+    let last = '';
+    window.multiakunWatch = new MutationObserver(() => {
+      if (pending) return;
+      pending = true;
+      setTimeout(() => {
+        pending = false;
+        const banner = findBanner();
+        const key = banner ? String(banner.resetAt) : '';
+        if (banner && key !== last) send({ banner });
+        last = key;
+      }, 1500);
+    });
+    window.multiakunWatch.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  }
+
+  const out = { loggedOut: false, usage: null, avatar: null, banner: null, ready: false };
   const get = async (path) => {
     const res = await fetch(path, { credentials: 'include', headers: { accept: 'application/json' } });
     if (res.status === 401 || res.status === 403) out.loggedOut = true;
@@ -37,5 +86,7 @@
   // null = tidak diketahui, "" = dipastikan tanpa foto
   if (photo) out.avatar = new URL(photo, location.origin).href;
   else if (button) out.avatar = '';
-  window.multiakunBridge.postMessage(JSON.stringify(out));
+  out.banner = findBanner();
+  out.ready = !!document.querySelector('[data-testid="chat-input"], div[contenteditable="true"]');
+  send(out);
 })();

@@ -21,7 +21,8 @@ enum class Status { UNKNOWN, AVAILABLE, LIMITED, LOGGED_OUT }
 
 data class AccountInfo(
     val status: Status = Status.UNKNOWN,
-    val percent: Int = 0,
+    /** Persentase terpakai; -1 jika tidak diketahui. */
+    val percent: Int = -1,
     val resetAt: Long = 0,
     val limitedModels: String = "",
     val photo: ImageBitmap? = null,
@@ -50,15 +51,7 @@ class InfoStore(context: Context) {
     fun onMessage(id: String, message: String, cookieFor: (String) -> String?, userAgent: String) {
         if (id in removed || message.length > MAX_MESSAGE) return
         val json = runCatching { JSONObject(message) }.getOrNull() ?: return
-        val usage = json.optJSONObject("usage")?.let(::parseUsage)
-        val old = get(id)
-        val next = when {
-            usage != null -> usage.copy(photo = old.photo)
-            json.optBoolean("loggedOut") -> AccountInfo(Status.LOGGED_OUT, photo = old.photo)
-            else -> old
-        }
-        items[id] = next
-        write(id, next)
+        updateStatus(id, json)
 
         if (json.isNull("avatar")) return
         val url = json.optString("avatar")
@@ -83,6 +76,33 @@ class InfoStore(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Urutan prioritas: pesan limit di halaman, data pemakaian, belum masuk,
+     * lalu kotak chat tanpa pesan limit (tersedia).
+     */
+    private fun updateStatus(id: String, json: JSONObject) {
+        val old = get(id)
+        val banner = json.optJSONObject("banner")
+        val usage = json.optJSONObject("usage")?.let(::parseUsage)
+        val ready = json.optBoolean("ready")
+        // Limit yang belum lewat waktu reset tidak ditimpa oleh halaman tanpa kotak chat.
+        val stillLimited = old.status == Status.LIMITED && System.currentTimeMillis() < old.resetAt
+        val next = when {
+            banner != null -> AccountInfo(
+                status = Status.LIMITED,
+                resetAt = banner.optLong("resetAt"),
+                photo = old.photo,
+            )
+            usage != null && (ready || !stillLimited || usage.status == Status.LIMITED) ->
+                usage.copy(photo = old.photo)
+            json.optBoolean("loggedOut") -> AccountInfo(Status.LOGGED_OUT, photo = old.photo)
+            ready && !stillLimited -> AccountInfo(Status.AVAILABLE, photo = old.photo)
+            else -> old
+        }
+        items[id] = next
+        write(id, next)
     }
 
     fun clear(id: String) {
