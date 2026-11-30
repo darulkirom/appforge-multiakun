@@ -6,6 +6,7 @@ import android.net.Uri
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -49,16 +49,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.multiakun.Account
 import com.multiakun.AccountStore
 import com.multiakun.R
+import com.multiakun.ThemeMode
 import com.multiakun.WebViewPool
 import kotlinx.coroutines.launch
 
-private enum class Dialog { NONE, ADD, RENAME, DELETE, LINK }
+private enum class Dialog { NONE, ADD, RENAME, DELETE, LINK, THEME, WEBVIEW }
 
 @Composable
 fun MainScreen(
     store: AccountStore,
     pool: WebViewPool,
     generation: Int,
+    onThemeChange: (ThemeMode) -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -102,38 +104,36 @@ fun MainScreen(
         gesturesEnabled = drawer.isOpen,
         drawerContent = {
             ModalDrawerSheet {
-                Box(Modifier.verticalScroll(rememberScrollState())) {
-                    androidx.compose.foundation.layout.Column(Modifier.padding(12.dp)) {
-                        Text(
-                            stringResource(R.string.accounts),
-                            Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        accounts.forEach { account ->
-                            NavigationDrawerItem(
-                                label = { Text(account.name) },
-                                selected = account.id == active.id,
-                                onClick = {
-                                    select(account.id)
-                                    scope.launch { drawer.close() }
-                                },
-                            )
-                        }
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Text(
+                        stringResource(R.string.accounts),
+                        Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    accounts.forEach { account ->
                         NavigationDrawerItem(
-                            icon = { Icon(Icons.Default.Add, null) },
-                            label = { Text(stringResource(R.string.add_account)) },
-                            selected = false,
+                            label = { Text(account.name) },
+                            selected = account.id == active.id,
                             onClick = {
-                                dialog = Dialog.ADD
+                                select(account.id)
                                 scope.launch { drawer.close() }
                             },
                         )
-                        Text(
-                            stringResource(R.string.unofficial),
-                            Modifier.padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
                     }
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Add, null) },
+                        label = { Text(stringResource(R.string.add_account)) },
+                        selected = false,
+                        onClick = {
+                            dialog = Dialog.ADD
+                            scope.launch { drawer.close() }
+                        },
+                    )
+                    Text(
+                        stringResource(R.string.unofficial),
+                        Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         },
@@ -151,27 +151,26 @@ fun MainScreen(
                         IconButton(onClick = { pool.peek(active.id)?.reload() }) {
                             Icon(Icons.Default.Refresh, stringResource(R.string.reload))
                         }
-                        Box(Modifier.align(Alignment.CenterVertically)) {
+                        Box {
                             IconButton(onClick = { menuOpen = true }) {
                                 Icon(Icons.Default.MoreVert, stringResource(R.string.menu))
                             }
                             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
-                                fun open(target: Dialog) {
-                                    menuOpen = false
-                                    dialog = target
+                                listOf(
+                                    R.string.paste_link to Dialog.LINK,
+                                    R.string.rename to Dialog.RENAME,
+                                    R.string.delete to Dialog.DELETE,
+                                    R.string.theme to Dialog.THEME,
+                                    R.string.webview_info to Dialog.WEBVIEW,
+                                ).forEach { (label, target) ->
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(label)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            dialog = target
+                                        },
+                                    )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.paste_link)) },
-                                    onClick = { open(Dialog.LINK) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.rename)) },
-                                    onClick = { open(Dialog.RENAME) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.delete)) },
-                                    onClick = { open(Dialog.DELETE) },
-                                )
                             }
                         }
                     },
@@ -231,7 +230,7 @@ fun MainScreen(
             label = stringResource(R.string.link_label),
             hint = stringResource(R.string.paste_link_hint),
             error = stringResource(R.string.link_invalid),
-            isValid = { WebViewPool.isInternal(Uri.parse(it)) },
+            isValid = { WebViewPool.isLoginLink(Uri.parse(it)) },
             onConfirm = { link ->
                 pool.peek(active.id)?.loadUrl(link)
                 close()
@@ -252,5 +251,14 @@ fun MainScreen(
             },
             onDismiss = close,
         )
+        Dialog.THEME -> ThemeDialog(
+            current = store.theme,
+            onSelect = { mode ->
+                close()
+                onThemeChange(mode)
+            },
+            onDismiss = close,
+        )
+        Dialog.WEBVIEW -> WebViewInfoDialog(close)
     }
 }

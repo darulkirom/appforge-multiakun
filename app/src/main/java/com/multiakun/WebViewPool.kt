@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -18,6 +19,7 @@ import androidx.webkit.WebViewCompat
 @SuppressLint("RequiresFeature")
 class WebViewPool(
     private val context: Context,
+    private val store: AccountStore,
     private val onChooseFile: (ValueCallback<Array<Uri>>, Boolean) -> Unit,
     private val onCrash: () -> Unit,
 ) {
@@ -47,7 +49,7 @@ class WebViewPool(
                     return true
                 }
             }
-            loadUrl(context.getString(R.string.home_url))
+            loadUrl(store.lastUrl(id) ?: context.getString(R.string.home_url))
         }
     }
 
@@ -68,22 +70,24 @@ class WebViewPool(
     }
 
     private fun destroy(id: String) {
-        views.remove(id)?.let {
-            (it.parent as? android.view.ViewGroup)?.removeView(it)
-            it.destroy()
+        views.remove(id)?.let { view ->
+            view.url?.takeIf { isRestorable(Uri.parse(it)) }?.let { store.setLastUrl(id, it) }
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
         }
     }
 
     /** Hapus sesi akun. Mengembalikan false jika profil baru bisa dihapus saat app dibuka lagi. */
     fun delete(id: String): Boolean {
         destroy(id)
-        val store = ProfileStore.getInstance()
-        store.getProfile(id)?.let {
+        store.setLastUrl(id, null)
+        val profiles = ProfileStore.getInstance()
+        profiles.getProfile(id)?.let {
             it.cookieManager.removeAllCookies(null)
             it.cookieManager.flush()
             it.webStorage.deleteAllData()
         }
-        return runCatching { store.deleteProfile(id) }.isSuccess
+        return runCatching { profiles.deleteProfile(id) }.isSuccess
     }
 
     fun flush() {
@@ -97,5 +101,12 @@ class WebViewPool(
             val host = url.host.orEmpty()
             return url.scheme == "https" && (host == "claude.ai" || host.endsWith(".claude.ai"))
         }
+
+        /** Tautan chat, proyek, dan halaman baru tidak berisi token masuk. */
+        fun isLoginLink(url: Uri): Boolean =
+            isInternal(url) && url.pathSegments.firstOrNull() !in setOf(null, "chat", "project", "new")
+
+        private fun isRestorable(url: Uri): Boolean =
+            isInternal(url) && url.pathSegments.firstOrNull() != "magic-link"
     }
 }

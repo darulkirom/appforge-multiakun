@@ -1,7 +1,9 @@
 package com.multiakun
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.ValueCallback
@@ -36,6 +38,25 @@ class MainActivity : ComponentActivity() {
             fileCallback = null
         }
 
+    /**
+     * Memaksa mode terang/gelap pada konteks activity. WebView membaca tema konteks ini
+     * untuk menentukan prefers-color-scheme, jadi halaman ikut berubah.
+     */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        val night = when (AccountStore(newBase).theme) {
+            ThemeMode.SYSTEM -> return
+            ThemeMode.LIGHT -> Configuration.UI_MODE_NIGHT_NO
+            ThemeMode.DARK -> Configuration.UI_MODE_NIGHT_YES
+        }
+        applyOverrideConfiguration(
+            Configuration().apply {
+                fontScale = 0f // 0 = jangan timpa ukuran font sistem
+                uiMode = night
+            },
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -45,10 +66,23 @@ class MainActivity : ComponentActivity() {
         }
         val store = AccountStore(this)
         cleanPending(store)
-        val views = WebViewPool(this, ::chooseFile) { generation.intValue++ }
+        val views = WebViewPool(this, store, ::chooseFile) { generation.intValue++ }
         pool = views
         setContent {
-            AppTheme { MainScreen(store, views, generation.intValue, ::finishToBackground) }
+            AppTheme {
+                MainScreen(
+                    store = store,
+                    pool = views,
+                    generation = generation.intValue,
+                    onThemeChange = { mode ->
+                        if (mode != store.theme) {
+                            store.theme = mode
+                            recreate()
+                        }
+                    },
+                    onExit = ::finishToBackground,
+                )
+            }
         }
     }
 

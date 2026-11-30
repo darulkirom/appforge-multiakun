@@ -6,7 +6,9 @@ import org.json.JSONObject
 
 data class Account(val id: String, val name: String)
 
-/** Hanya menyimpan nama dan ID profil. Kata sandi dan token tidak disentuh. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Menyimpan nama akun, ID profil, halaman terakhir, dan tema. Kata sandi dan token tidak disentuh. */
 class AccountStore(context: Context) {
     private val prefs = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
 
@@ -27,6 +29,16 @@ class AccountStore(context: Context) {
     var activeId: String?
         get() = prefs.getString("active", null)
         set(value) = prefs.edit().putString("active", value).apply()
+
+    var theme: ThemeMode
+        get() = runCatching { ThemeMode.valueOf(prefs.getString("theme", null)!!) }
+            .getOrDefault(ThemeMode.SYSTEM)
+        set(value) = prefs.edit().putString("theme", value.name).apply()
+
+    fun lastUrl(id: String): String? = prefs.getString("url_$id", null)
+
+    fun setLastUrl(id: String, url: String?) =
+        prefs.edit().putString("url_$id", url).apply()
 
     /** Profil yang belum bisa dihapus karena masih termuat di memori. */
     var pendingDelete: Set<String>

@@ -22,12 +22,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.5'
+          gradle-version: '8.11.1'
 
       - name: Prepare Android SDK
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null || echo "sdkmanager dilewati"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
 
       - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace
@@ -58,7 +58,7 @@ jobs:
       - name: Zipalign and sign
         run: |
           set -euo pipefail
-          BT="$ANDROID_HOME/build-tools/34.0.0"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p out
           "$BT/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk out/aligned.apk
           "$BT/apksigner" sign --key keys/testkey.pk8 --cert keys/testkey.x509.pem \

@@ -12,13 +12,25 @@
     <string name="reload">Muat ulang</string>
     <string name="menu">Menu</string>
     <string name="paste_link">Tempel tautan masuk</string>
-    <string name="paste_link_hint">Salin tautan masuk dari email, lalu tempel di sini agar akun ini yang masuk.</string>
-    <string name="link_label">Tautan https://claude.ai/…</string>
-    <string name="link_invalid">Hanya tautan https://claude.ai yang diterima.</string>
+    <string name="paste_link_hint">Tempel tautan masuk dari email berjudul \"Tautan aman untuk masuk ke Claude.ai\". Tautan chat tidak bisa dipakai untuk masuk.</string>
+    <string name="link_label">Tautan masuk dari email</string>
+    <string name="link_invalid">Ini bukan tautan masuk. Salin tautan dari email, bukan alamat chat.</string>
     <string name="account_name">Nama akun</string>
     <string name="delete_confirm">Hapus \"%1$s\"? Sesi login akun ini di aplikasi akan dihapus.</string>
     <string name="ok">OK</string>
     <string name="cancel">Batal</string>
+    <string name="close">Tutup</string>
     <string name="unsupported">Android System WebView di HP ini belum mendukung profil terpisah. Perbarui Android System WebView (atau Chrome) lewat Play Store, lalu buka lagi.</string>
     <string name="no_app">Tidak ada aplikasi untuk membuka ini.</string>
+
+    <string name="theme">Tema</string>
+    <string name="theme_system">Ikuti sistem</string>
+    <string name="theme_light">Terang</string>
+    <string name="theme_dark">Gelap</string>
+    <string name="theme_note">Halaman mengikuti tema aplikasi jika Appearance di pengaturan claude.ai disetel ke System.</string>
+
+    <string name="webview_info">Versi WebView</string>
+    <string name="webview_version">%1$s\nVersi %2$s</string>
+    <string name="webview_unknown">Versi WebView tidak terbaca.</string>
+    <string name="webview_update">Cek pembaruan</string>
 </resources>
