@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -14,6 +17,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 /** Satu WebView per akun, masing-masing dengan profil (cookie dan storage) sendiri. */
 @SuppressLint("RequiresFeature")
@@ -24,6 +28,13 @@ class WebViewPool(
     private val onCrash: () -> Unit,
 ) {
     private val views = HashMap<String, WebView>()
+    private val lastProbe = HashMap<String, Long>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val script by lazy {
+        context.resources.openRawResource(R.raw.probe).bufferedReader().use { it.readText() }
+    }
+
+    val info = InfoStore(context)
 
     fun peek(id: String): WebView? = views[id]
 
@@ -38,6 +49,7 @@ class WebViewPool(
             settings.allowContentAccess = true
             ProfileStore.getInstance().getOrCreateProfile(id)
                 .cookieManager.setAcceptCookie(true)
+            listen(this, id)
             webViewClient = client(id)
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(
@@ -53,6 +65,44 @@ class WebViewPool(
         }
     }
 
+    /** Jalur pesan hanya tersedia untuk halaman dari https://claude.ai. */
+    private fun listen(webView: WebView, id: String) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.addWebMessageListener(
+            webView,
+            "multiakunBridge",
+            setOf("https://claude.ai"),
+        ) { view, message, _, isMainFrame, _ ->
+            val data = message.data
+            if (isMainFrame && data != null) {
+                info.onMessage(
+                    id,
+                    data,
+                    { url -> ProfileStore.getInstance().getProfile(id)?.cookieManager?.getCookie(url) },
+                    view.settings.userAgentString,
+                )
+            }
+        }
+    }
+
+    private fun probe(id: String, force: Boolean = false) {
+        val view = views[id] ?: return
+        val url = view.url ?: return
+        if (!isInternal(Uri.parse(url))) return
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - (lastProbe[id] ?: -PROBE_GAP_MS) < PROBE_GAP_MS) return
+        lastProbe[id] = now
+        view.evaluateJavascript(script, null)
+    }
+
+    /** Perbarui akun yang sedang termuat. */
+    fun refreshLoaded() = views.keys.toList().forEach { probe(it) }
+
+    /** Perbarui satu akun; dimuat di latar bila belum pernah dibuka. */
+    fun refresh(id: String) {
+        if (id in views) probe(id, force = true) else get(id)
+    }
+
     private fun client(id: String) = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame || isInternal(request.url)) return false
@@ -60,6 +110,11 @@ class WebViewPool(
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                 .onFailure { Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show() }
             return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            // Beri waktu halaman merender menu pengguna.
+            handler.postDelayed({ if (views[id] === view) probe(id) }, RENDER_DELAY_MS)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -70,6 +125,7 @@ class WebViewPool(
     }
 
     private fun destroy(id: String) {
+        lastProbe.remove(id)
         views.remove(id)?.let { view ->
             view.url?.takeIf { isRestorable(Uri.parse(it)) }?.let { store.setLastUrl(id, it) }
             (view.parent as? ViewGroup)?.removeView(view)
@@ -80,6 +136,7 @@ class WebViewPool(
     /** Hapus sesi akun. Mengembalikan false jika profil baru bisa dihapus saat app dibuka lagi. */
     fun delete(id: String): Boolean {
         destroy(id)
+        info.clear(id)
         store.setLastUrl(id, null)
         val profiles = ProfileStore.getInstance()
         profiles.getProfile(id)?.let {
@@ -94,9 +151,15 @@ class WebViewPool(
         views.keys.forEach { ProfileStore.getInstance().getProfile(it)?.cookieManager?.flush() }
     }
 
-    fun destroyAll() = views.keys.toList().forEach(::destroy)
+    fun destroyAll() {
+        handler.removeCallbacksAndMessages(null)
+        views.keys.toList().forEach(::destroy)
+    }
 
     companion object {
+        private const val PROBE_GAP_MS = 30_000L
+        private const val RENDER_DELAY_MS = 2_500L
+
         fun isInternal(url: Uri): Boolean {
             val host = url.host.orEmpty()
             return url.scheme == "https" && (host == "claude.ai" || host.endsWith(".claude.ai"))

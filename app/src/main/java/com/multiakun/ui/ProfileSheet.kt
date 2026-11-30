@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -33,6 +34,7 @@ import com.multiakun.R
 @Composable
 fun ProfileSheet(
     account: Account,
+    photo: ImageBitmap?,
     onOpenPage: (String) -> Unit,
     onHelp: (String) -> Unit,
     onLogout: () -> Unit,
@@ -41,7 +43,7 @@ fun ProfileSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             ListItem(
-                leadingContent = { Avatar(account.name, null) },
+                leadingContent = { Avatar(account.name, null, photo) },
                 headlineContent = { Text(account.name) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             )

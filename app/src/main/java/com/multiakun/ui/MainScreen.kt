@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,11 @@ fun MainScreen(
     var menuOpen by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    // Status diperbarui saat daftar akun dibuka.
+    LaunchedEffect(drawer.targetValue) {
+        if (drawer.targetValue == DrawerValue.Open) pool.refreshLoaded()
+    }
 
     fun select(id: String) {
         pool.flush()
@@ -138,12 +144,14 @@ fun MainScreen(
             AccountDrawer(
                 accounts = accounts,
                 activeId = active.id,
+                info = pool.info::get,
                 onSelect = {
                     select(it.id)
                     scope.launch { drawer.close() }
                 },
                 onProfile = { show(Dialog.PROFILE, it) },
                 onEdit = { show(Dialog.RENAME, it) },
+                onRefresh = { pool.refresh(it.id) },
                 onDelete = { show(Dialog.DELETE, it) },
                 onAdd = { dialog = Dialog.ADD },
             )
@@ -269,6 +277,7 @@ fun MainScreen(
         )
         Dialog.PROFILE -> ProfileSheet(
             account = target,
+            photo = pool.info.get(target.id).photo,
             onOpenPage = { url ->
                 val account = target
                 close()

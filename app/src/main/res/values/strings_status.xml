@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_menu">Menu %1$s</string>
+    <string name="menu_edit">Edit</string>
+    <string name="menu_refresh_status">Perbarui status</string>
+
+    <string name="status_available">Tersedia</string>
+    <string name="status_limited">Limit</string>
+    <string name="status_logged_out">Belum masuk</string>
+    <string name="status_recheck">Cek ulang</string>
+    <string name="status_unknown">?</string>
+    <string name="detail_used">%1$d%% terpakai</string>
+    <string name="detail_reset">Reset %1$s</string>
+    <string name="detail_model">Limit: %1$s</string>
+</resources>
