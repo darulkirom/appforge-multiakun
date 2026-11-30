@@ -54,12 +54,17 @@ fun InputDialog(
 }
 
 @Composable
-fun ConfirmDialog(message: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDialog(
+    message: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmLabel: Int = R.string.delete,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) }
+            TextButton(onClick = onConfirm) { Text(stringResource(confirmLabel)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }

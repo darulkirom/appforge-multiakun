@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_of">Profil %1$s</string>
+    <string name="edit_account">Edit %1$s</string>
+    <string name="delete_account">Hapus %1$s</string>
+
+    <string name="menu_settings">Pengaturan</string>
+    <string name="menu_account">Akun</string>
+    <string name="menu_usage">Penggunaan</string>
+    <string name="menu_billing">Penagihan</string>
+    <string name="menu_help">Bantuan</string>
+    <string name="menu_logout">Keluar</string>
+    <string name="logout_confirm">Keluar dari \"%1$s\"? Data login akun ini di aplikasi akan dihapus, namanya tetap ada di daftar.</string>
+
+    <string name="url_settings" translatable="false">https://claude.ai/settings/general</string>
+    <string name="url_account" translatable="false">https://claude.ai/settings/account</string>
+    <string name="url_usage" translatable="false">https://claude.ai/settings/usage</string>
+    <string name="url_billing" translatable="false">https://claude.ai/settings/billing</string>
+    <string name="url_help" translatable="false">https://support.claude.com/</string>
+</resources>

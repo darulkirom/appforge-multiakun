@@ -2,20 +2,18 @@
 
 package com.multiakun.ui
 
+import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -25,10 +23,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -44,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.multiakun.Account
 import com.multiakun.AccountStore
@@ -53,7 +47,7 @@ import com.multiakun.ThemeMode
 import com.multiakun.WebViewPool
 import kotlinx.coroutines.launch
 
-private enum class Dialog { NONE, ADD, RENAME, DELETE, LINK, THEME, WEBVIEW }
+private enum class Dialog { NONE, ADD, RENAME, DELETE, LOGOUT, PROFILE, LINK, THEME, WEBVIEW }
 
 @Composable
 fun MainScreen(
@@ -74,6 +68,9 @@ fun MainScreen(
     var activeId by remember { mutableStateOf(store.activeId) }
     val active = accounts.firstOrNull { it.id == activeId } ?: accounts.first()
     var dialog by remember { mutableStateOf(Dialog.NONE) }
+    // Akun sasaran edit, hapus, profil, atau keluar; tidak harus akun aktif.
+    var targetId by remember { mutableStateOf<String?>(null) }
+    val target = accounts.firstOrNull { it.id == targetId } ?: active
     var menuOpen by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -87,6 +84,41 @@ fun MainScreen(
     fun update(list: List<Account>) {
         accounts = list
         store.save(list)
+    }
+
+    fun show(next: Dialog, account: Account) {
+        targetId = account.id
+        dialog = next
+    }
+
+    fun wipe(id: String) {
+        if (!pool.delete(id)) store.pendingDelete = store.pendingDelete + id
+    }
+
+    fun remove(account: Account) {
+        val current = active.id
+        val rest = accounts.filterNot { it.id == account.id }.ifEmpty {
+            listOf(Account(store.newId(), context.getString(R.string.default_account, 1)))
+        }
+        update(rest)
+        select(if (current == account.id) rest.first().id else current)
+        wipe(account.id)
+    }
+
+    /** Keluar = ganti profil kosong yang baru, lalu hapus data profil lama. */
+    fun logout(account: Account) {
+        val wasActive = active.id == account.id
+        val current = active.id
+        val fresh = account.copy(id = store.newId())
+        update(accounts.map { if (it.id == account.id) fresh else it })
+        select(if (wasActive) fresh.id else current)
+        wipe(account.id)
+    }
+
+    fun openPage(account: Account, url: String) {
+        val view = pool.peek(account.id)
+        if (view != null) view.loadUrl(url) else store.setLastUrl(account.id, url)
+        select(account.id)
     }
 
     BackHandler {
@@ -103,39 +135,18 @@ fun MainScreen(
         // Geser hanya untuk menutup, agar tidak bentrok dengan gestur halaman web.
         gesturesEnabled = drawer.isOpen,
         drawerContent = {
-            ModalDrawerSheet {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    Text(
-                        stringResource(R.string.accounts),
-                        Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                    accounts.forEach { account ->
-                        NavigationDrawerItem(
-                            label = { Text(account.name) },
-                            selected = account.id == active.id,
-                            onClick = {
-                                select(account.id)
-                                scope.launch { drawer.close() }
-                            },
-                        )
-                    }
-                    NavigationDrawerItem(
-                        icon = { Icon(Icons.Default.Add, null) },
-                        label = { Text(stringResource(R.string.add_account)) },
-                        selected = false,
-                        onClick = {
-                            dialog = Dialog.ADD
-                            scope.launch { drawer.close() }
-                        },
-                    )
-                    Text(
-                        stringResource(R.string.unofficial),
-                        Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
+            AccountDrawer(
+                accounts = accounts,
+                activeId = active.id,
+                onSelect = {
+                    select(it.id)
+                    scope.launch { drawer.close() }
+                },
+                onProfile = { show(Dialog.PROFILE, it) },
+                onEdit = { show(Dialog.RENAME, it) },
+                onDelete = { show(Dialog.DELETE, it) },
+                onAdd = { dialog = Dialog.ADD },
+            )
         },
     ) {
         Scaffold(
@@ -158,16 +169,14 @@ fun MainScreen(
                             DropdownMenu(menuOpen, onDismissRequest = { menuOpen = false }) {
                                 listOf(
                                     R.string.paste_link to Dialog.LINK,
-                                    R.string.rename to Dialog.RENAME,
-                                    R.string.delete to Dialog.DELETE,
                                     R.string.theme to Dialog.THEME,
                                     R.string.webview_info to Dialog.WEBVIEW,
-                                ).forEach { (label, target) ->
+                                ).forEach { (label, next) ->
                                     DropdownMenuItem(
                                         text = { Text(stringResource(label)) },
                                         onClick = {
                                             menuOpen = false
-                                            dialog = target
+                                            dialog = next
                                         },
                                     )
                                 }
@@ -211,16 +220,18 @@ fun MainScreen(
                 update(accounts + account)
                 select(account.id)
                 close()
+                scope.launch { drawer.close() }
             },
             onDismiss = close,
         )
         Dialog.RENAME -> InputDialog(
             title = stringResource(R.string.rename),
             label = stringResource(R.string.account_name),
-            initial = active.name,
+            initial = target.name,
             isValid = { it.isNotEmpty() },
             onConfirm = { name ->
-                update(accounts.map { if (it.id == active.id) it.copy(name = name) else it })
+                val id = target.id
+                update(accounts.map { if (it.id == id) it.copy(name = name) else it })
                 close()
             },
             onDismiss = close,
@@ -238,17 +249,41 @@ fun MainScreen(
             onDismiss = close,
         )
         Dialog.DELETE -> ConfirmDialog(
-            message = stringResource(R.string.delete_confirm, active.name),
+            message = stringResource(R.string.delete_confirm, target.name),
             onConfirm = {
-                val removed = active.id
-                val rest = accounts.filterNot { it.id == removed }.ifEmpty {
-                    listOf(Account(store.newId(), context.getString(R.string.default_account, 1)))
-                }
-                update(rest)
-                select(rest.first().id)
-                if (!pool.delete(removed)) store.pendingDelete = store.pendingDelete + removed
+                val account = target
                 close()
+                remove(account)
             },
+            onDismiss = close,
+        )
+        Dialog.LOGOUT -> ConfirmDialog(
+            message = stringResource(R.string.logout_confirm, target.name),
+            confirmLabel = R.string.menu_logout,
+            onConfirm = {
+                val account = target
+                close()
+                logout(account)
+            },
+            onDismiss = close,
+        )
+        Dialog.PROFILE -> ProfileSheet(
+            account = target,
+            onOpenPage = { url ->
+                val account = target
+                close()
+                openPage(account, url)
+                scope.launch { drawer.close() }
+            },
+            onHelp = { url ->
+                close()
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }.onFailure {
+                    Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onLogout = { dialog = Dialog.LOGOUT },
             onDismiss = close,
         )
         Dialog.THEME -> ThemeDialog(
