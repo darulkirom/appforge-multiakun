@@ -1,11 +1,10 @@
-"""Membuat video splash (tanpa teks; nama app ditampilkan dari strings.xml)."""
-import math
+"""Membuat video splash. Nama app dan indikator pemuatan digambar oleh aplikasi."""
 import subprocess
 import sys
 
 from PIL import Image, ImageDraw
 
-W, H, FPS, FRAMES, S = 540, 960, 30, 66, 2
+W, H, FPS, FRAMES, S = 540, 960, 30, 54, 2
 BG, FG = (57, 73, 171), (255, 255, 255)
 CX, CY = W * S // 2, H * S * 45 // 100
 
@@ -54,16 +53,6 @@ def frame(i):
         arrow(ld, shift, 62 * S, -1)
         ImageDraw.Draw(mask).ellipse([CX - r, CY - r, CX + r, CY + r], fill=255)
         img.paste(layer, (0, 0), mask)
-        d = ImageDraw.Draw(img)
-    # Titik pemuatan.
-    for k in range(3):
-        a = clamp((t - 0.9) / 0.3)
-        if a > 0:
-            bounce = max(0.0, math.sin((t * 2.2 - k * 0.18) * 2 * math.pi))
-            x = CX + (k - 1) * 44 * S
-            y = CY + (230 - 18 * bounce) * S
-            rr = 9 * a * S
-            d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=FG)
     return img.resize((W, H), Image.LANCZOS)
 
 

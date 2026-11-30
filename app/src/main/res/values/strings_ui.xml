@@ -4,8 +4,10 @@
     <string name="tab_accounts">Akun</string>
     <string name="tab_settings">Pengaturan</string>
 
+    <string name="splash_loading">Memuat aplikasi… %1$d%%</string>
+
     <string name="offline_title">Tidak ada internet</string>
-    <string name="offline_body">Aplikasi hanya bisa dipakai saat tersambung ke internet. Periksa koneksi atau kuotamu.</string>
+    <string name="offline_body">Tidak bisa terhubung ke claude.ai. Periksa koneksi atau kuotamu.</string>
     <string name="offline_checking">Memeriksa…</string>
     <string name="offline_retry">Coba lagi</string>
 

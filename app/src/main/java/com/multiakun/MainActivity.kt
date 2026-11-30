@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import com.multiakun.net.ConnectionMonitor
 import com.multiakun.net.Connectivity
 import com.multiakun.ui.AppTheme
 import com.multiakun.ui.MainScreen
@@ -31,7 +32,6 @@ import com.multiakun.ui.UnsupportedScreen
 import com.multiakun.ui.UpdateDialogs
 import com.multiakun.update.AppState
 import com.multiakun.update.UpdateController
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @SuppressLint("RequiresFeature")
@@ -88,12 +88,18 @@ class MainActivity : ComponentActivity() {
         pool = views
         val updater = UpdateController(this, lifecycleScope)
         updates = updater
+        val monitor = ConnectionMonitor(this)
         val coldStart = savedInstanceState == null
+        val startId = activeAccountId(store)
         setContent {
             AppTheme {
                 var splash by rememberSaveable { mutableStateOf(coldStart) }
                 if (splash) {
-                    SplashScreen { splash = false }
+                    SplashScreen(
+                        // Halaman akun aktif dimuat selama splash tampil.
+                        loadProgress = { views.get(startId).progress },
+                        offline = !online,
+                    ) { splash = false }
                 } else {
                     MainScreen(
                         store = store,
@@ -111,32 +117,27 @@ class MainActivity : ComponentActivity() {
                     if (online) {
                         UpdateDialogs(updater)
                     } else {
-                        OfflineDialog(retrying, ::retry)
+                        OfflineDialog(retrying) { retry(monitor) }
                     }
                 }
             }
         }
-        watchConnection()
-    }
-
-    /** Memeriksa internet berkala selama app tampil. */
-    private fun watchConnection() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                var failures = 0
-                while (true) {
-                    if (Connectivity.isOnline()) {
-                        failures = 0
-                        onOnline()
-                        delay(ONLINE_INTERVAL_MS)
-                    } else {
-                        // Dua kegagalan berturut-turut agar dialog tidak berkedip.
-                        if (++failures >= 2) online = false
-                        delay(OFFLINE_INTERVAL_MS)
-                    }
-                }
+                monitor.run { connected -> if (connected) onOnline() else online = false }
             }
         }
+    }
+
+    /** Pastikan ada akun aktif sebelum splash mulai memuat halamannya. */
+    private fun activeAccountId(store: AccountStore): String {
+        val accounts = store.load().ifEmpty {
+            listOf(Account(store.newId(), getString(R.string.default_account, 1)))
+                .also(store::save)
+        }
+        val id = accounts.firstOrNull { it.id == store.activeId }?.id ?: accounts.first().id
+        store.activeId = id
+        return id
     }
 
     private fun onOnline() {
@@ -147,10 +148,11 @@ class MainActivity : ComponentActivity() {
         updates?.autoCheck()
     }
 
-    private fun retry() {
+    private fun retry(monitor: ConnectionMonitor) {
         lifecycleScope.launch {
             retrying = true
             if (Connectivity.isOnline()) onOnline()
+            monitor.checkNow()
             retrying = false
         }
     }
@@ -202,10 +204,5 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         pool?.destroyAll()
         super.onDestroy()
-    }
-
-    private companion object {
-        const val ONLINE_INTERVAL_MS = 15_000L
-        const val OFFLINE_INTERVAL_MS = 3_000L
     }
 }

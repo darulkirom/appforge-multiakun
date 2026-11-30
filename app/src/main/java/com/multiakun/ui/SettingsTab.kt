@@ -1,13 +1,18 @@
 package com.multiakun.ui
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,7 +44,6 @@ fun SettingsTab(
     onPasteLink: () -> Unit,
     onWebView: () -> Unit,
 ) {
-    var about by remember { mutableStateOf(false) }
     val themeLabel = when (theme) {
         ThemeMode.SYSTEM -> R.string.theme_system
         ThemeMode.LIGHT -> R.string.theme_light
@@ -55,10 +60,42 @@ fun SettingsTab(
         Item(stringResource(R.string.webview_info), null, onWebView)
         HorizontalDivider()
         Header(R.string.section_app)
-        Item(stringResource(R.string.about), null) { about = true }
+        AboutItem()
         UpdateItem(updates)
     }
-    if (about) AboutDialog { about = false }
+}
+
+/** Ketuk untuk menampilkan atau menyembunyikan info versi di bawahnya. */
+@Composable
+private fun AboutItem() {
+    val context = LocalContext.current
+    val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier.clickable { expanded = !expanded },
+        headlineContent = { Text(stringResource(R.string.about)) },
+        trailingContent = {
+            Icon(
+                if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                null,
+            )
+        },
+    )
+    AnimatedVisibility(expanded) {
+        Text(
+            stringResource(
+                R.string.about_body,
+                stringResource(R.string.app_name),
+                info.versionName.orEmpty(),
+                PackageInfoCompat.getLongVersionCode(info),
+            ),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
 }
 
 @Composable
@@ -126,29 +163,6 @@ private fun Item(title: String, subtitle: String?, onClick: () -> Unit) {
             { Text(subtitle) }
         } else {
             null
-        },
-    )
-}
-
-@Composable
-private fun AboutDialog(onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val info = remember { context.packageManager.getPackageInfo(context.packageName, 0) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.about)) },
-        text = {
-            Text(
-                stringResource(
-                    R.string.about_body,
-                    stringResource(R.string.app_name),
-                    info.versionName.orEmpty(),
-                    PackageInfoCompat.getLongVersionCode(info),
-                ),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         },
     )
 }
