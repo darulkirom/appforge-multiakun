@@ -39,6 +39,9 @@ jobs:
           /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
           ls -l app/src/main/res/raw
 
+      - name: Unit tests
+        run: gradle :app:testReleaseUnitTest --stacktrace
+
       - name: Build release APK
         run: gradle :app:assembleRelease --stacktrace
 

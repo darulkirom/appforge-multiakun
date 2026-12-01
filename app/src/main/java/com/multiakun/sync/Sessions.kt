@@ -29,8 +29,8 @@ object Sessions {
         val cookies = ProfileStore.getInstance().getOrCreateProfile(id).cookieManager
         cookies.setAcceptCookie(true)
         var success = true
-        values.forEach { value ->
-            val accepted = suspendCoroutine { next ->
+        for (value in values) {
+            val accepted = suspendCoroutine<Boolean> { next ->
                 cookies.setCookie(SITE, value) { next.resume(it) }
             }
             if (!accepted && name(value).startsWith("sessionKey")) success = false

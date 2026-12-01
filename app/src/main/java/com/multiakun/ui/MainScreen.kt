@@ -46,6 +46,7 @@ import com.multiakun.AccountStore
 import com.multiakun.R
 import com.multiakun.ThemeMode
 import com.multiakun.WebViewPool
+import com.multiakun.sync.SyncController
 import com.multiakun.update.UpdateController
 
 private enum class Tab(val label: Int, val icon: Int, val filled: Int) {
@@ -61,6 +62,7 @@ fun MainScreen(
     store: AccountStore,
     pool: WebViewPool,
     updates: UpdateController,
+    sync: SyncController,
     generation: Int,
     onThemeChange: (ThemeMode) -> Unit,
     onExit: () -> Unit,
@@ -197,10 +199,11 @@ fun MainScreen(
                 onAdd = { dialog = Dialog.ADD },
             )
             Tab.SETTINGS -> SettingsTab(
-                modifier = content,
+                modifier = content.imePadding(),
                 theme = store.theme,
                 activeName = active.name,
                 updates = updates,
+                sync = sync,
                 onTheme = { dialog = Dialog.THEME },
                 onPasteLink = { dialog = Dialog.LINK },
                 onWebView = { dialog = Dialog.WEBVIEW },

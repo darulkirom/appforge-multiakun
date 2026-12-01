@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import com.multiakun.R
 import com.multiakun.ThemeMode
+import com.multiakun.sync.SyncController
 import com.multiakun.update.CheckResult
 import com.multiakun.update.UpdateController
 import java.util.Date
@@ -40,6 +41,7 @@ fun SettingsTab(
     theme: ThemeMode,
     activeName: String,
     updates: UpdateController,
+    sync: SyncController,
     onTheme: () -> Unit,
     onPasteLink: () -> Unit,
     onWebView: () -> Unit,
@@ -58,6 +60,7 @@ fun SettingsTab(
             onPasteLink,
         )
         Item(stringResource(R.string.webview_info), null, onWebView)
+        SyncItem(sync)
         HorizontalDivider()
         Header(R.string.section_app)
         AboutItem()

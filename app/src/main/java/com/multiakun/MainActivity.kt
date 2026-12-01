@@ -24,6 +24,7 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import com.multiakun.net.ConnectionMonitor
 import com.multiakun.net.Connectivity
+import com.multiakun.sync.SyncController
 import com.multiakun.ui.AppTheme
 import com.multiakun.ui.MainScreen
 import com.multiakun.ui.OfflineDialog
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pool: WebViewPool? = null
     private var updates: UpdateController? = null
+    private var sync: SyncController? = null
     private val generation = mutableIntStateOf(0)
     private var online by mutableStateOf(true)
     private var retrying by mutableStateOf(false)
@@ -88,6 +90,8 @@ class MainActivity : ComponentActivity() {
         pool = views
         val updater = UpdateController(this, lifecycleScope)
         updates = updater
+        val syncer = SyncController(this, store, views, ::recreate)
+        sync = syncer
         val monitor = ConnectionMonitor(this)
         val coldStart = savedInstanceState == null
         val startId = activeAccountId(store)
@@ -105,6 +109,7 @@ class MainActivity : ComponentActivity() {
                         store = store,
                         pool = views,
                         updates = updater,
+                        sync = syncer,
                         generation = generation.intValue,
                         onThemeChange = { mode ->
                             if (mode != store.theme) {
@@ -198,6 +203,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         AppState.visible = false
+        sync?.autoBackup()
         super.onStop()
     }
 
