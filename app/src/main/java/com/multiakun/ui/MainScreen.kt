@@ -10,10 +10,12 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -151,6 +153,11 @@ fun MainScreen(
 
     /** Buka akun, salin teks, dan tempel ke kotak chat. Tombol kirim ditekan pengguna. */
     fun openWithText(accountId: String, url: String, text: String, onDone: () -> Unit) {
+        // Hasil hanya dicatat bila yang dibuka adalah tugas, bukan gabungan hasil.
+        val task = team.openedTask(accountId)?.takeIf {
+            text == it.body || text == context.getString(R.string.team_continue_prompt, it.title)
+        }
+        team.record(task, text)
         val copied = context.copy(text)
         fun report(result: FillResult) {
             val message = when {
@@ -206,19 +213,26 @@ fun MainScreen(
             .padding(padding)
             .consumeWindowInsets(padding)
         when (tab) {
-            Tab.CHAT -> key(active.id, generation) {
-                AndroidView(
-                    modifier = content.imePadding(),
-                    factory = {
-                        pool.get(active.id).also { view ->
-                            (view.parent as? ViewGroup)?.removeView(view)
-                            view.layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        }
-                    },
-                )
+            Tab.CHAT -> Column(content.imePadding()) {
+                team.recording?.takeIf { it.accountId == active.id }?.let {
+                    RecordingBar(team, it)
+                }
+                key(active.id, generation) {
+                    AndroidView(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        factory = {
+                            pool.get(active.id).also { view ->
+                                (view.parent as? ViewGroup)?.removeView(view)
+                                view.layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                            }
+                        },
+                    )
+                }
             }
             Tab.ACCOUNTS -> AccountsTab(
                 modifier = content,

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="record_title">Mencatat hasil: %1$s</string>
+    <string name="record_hint">Tekan salin pada jawaban Claude untuk mengirimnya.</string>
+    <string name="record_saved">Hasil tersimpan: %1$d karakter</string>
+    <string name="record_sending">Mengirim…</string>
+    <string name="record_failed">Gagal terkirim. Tekan Kirim ulang.</string>
+    <string name="record_added">Salinan ditambahkan ke hasil</string>
+    <string name="record_full">Hasil sudah terlalu panjang, salinan tidak ditambahkan</string>
+    <string name="record_done">Selesai</string>
+    <string name="record_undo">Urungkan</string>
+    <string name="record_resend">Kirim ulang</string>
+    <string name="record_stop">Stop</string>
+</resources>
