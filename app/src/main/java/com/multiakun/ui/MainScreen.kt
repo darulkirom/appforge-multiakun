@@ -2,6 +2,9 @@
 
 package com.multiakun.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
@@ -43,15 +46,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import com.multiakun.Account
 import com.multiakun.AccountStore
+import com.multiakun.FillResult
 import com.multiakun.R
 import com.multiakun.ThemeMode
 import com.multiakun.WebViewPool
 import com.multiakun.sync.SyncController
+import com.multiakun.team.TeamController
 import com.multiakun.update.UpdateController
+
+/** Teks lebih panjang dari ini hanya disalin, agar halaman tidak macet. */
+private const val MAX_FILL = 30_000
 
 private enum class Tab(val label: Int, val icon: Int, val filled: Int) {
     CHAT(R.string.tab_chat, R.drawable.ic_tab_chat, R.drawable.ic_tab_chat_filled),
     ACCOUNTS(R.string.tab_accounts, R.drawable.ic_tab_accounts, R.drawable.ic_tab_accounts_filled),
+    TEAM(R.string.tab_team, R.drawable.ic_tab_team, R.drawable.ic_tab_team_filled),
     SETTINGS(R.string.tab_settings, R.drawable.ic_tab_settings, R.drawable.ic_tab_settings_filled),
 }
 
@@ -79,13 +88,18 @@ fun MainScreen(
     val active = accounts.firstOrNull { it.id == activeId } ?: accounts.first()
     var tab by rememberSaveable { mutableStateOf(Tab.CHAT) }
     var dialog by remember { mutableStateOf(Dialog.NONE) }
+    val team = remember { TeamController(context.applicationContext) }
     // Akun sasaran edit, hapus, profil, atau keluar; tidak harus akun aktif.
     var targetId by remember { mutableStateOf<String?>(null) }
     val target = accounts.firstOrNull { it.id == targetId } ?: active
 
-    // Status diperbarui saat tab Akun dibuka.
+    // Status diperbarui saat tab Akun atau Tim dibuka.
     LaunchedEffect(tab) {
-        if (tab == Tab.ACCOUNTS) pool.refreshLoaded()
+        if (tab == Tab.ACCOUNTS || tab == Tab.TEAM) pool.refreshLoaded()
+        if (tab == Tab.TEAM) {
+            team.captureLinks { pool.peek(it)?.url }
+            team.refresh()
+        }
     }
 
     fun select(id: String) {
@@ -133,6 +147,29 @@ fun MainScreen(
         if (view != null) view.loadUrl(url) else store.setLastUrl(account.id, url)
         select(account.id)
         tab = Tab.CHAT
+    }
+
+    /** Buka akun, salin teks, dan tempel ke kotak chat. Tombol kirim ditekan pengguna. */
+    fun openWithText(accountId: String, url: String, text: String, onDone: () -> Unit) {
+        val copied = context.copy(text)
+        fun report(result: FillResult) {
+            val message = when {
+                result == FillResult.FILLED -> R.string.fill_done
+                !copied -> R.string.fill_failed_no_clipboard
+                result == FillResult.OCCUPIED -> R.string.fill_occupied
+                else -> R.string.fill_failed
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            onDone()
+        }
+        if (text.length > MAX_FILL) {
+            accounts.firstOrNull { it.id == accountId }?.let { openPage(it, url) }
+            report(FillResult.FAILED)
+        } else {
+            pool.openWithText(accountId, url, text, ::report)
+            select(accountId)
+            tab = Tab.CHAT
+        }
     }
 
     BackHandler {
@@ -197,6 +234,14 @@ fun MainScreen(
                 onRefresh = { pool.refresh(it.id) },
                 onDelete = { show(Dialog.DELETE, it) },
                 onAdd = { dialog = Dialog.ADD },
+            )
+            Tab.TEAM -> TeamTab(
+                modifier = content,
+                team = team,
+                accounts = accounts,
+                info = pool.info::get,
+                onOpen = ::openWithText,
+                onSettings = { tab = Tab.SETTINGS },
             )
             Tab.SETTINGS -> SettingsTab(
                 modifier = content.imePadding(),
@@ -301,6 +346,12 @@ fun MainScreen(
         Dialog.WEBVIEW -> WebViewInfoDialog(close)
     }
 }
+
+/** Salin ke clipboard; gagal bila teks melebihi batas sistem. */
+private fun Context.copy(text: String): Boolean = runCatching {
+    getSystemService(ClipboardManager::class.java)
+        .setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
+}.isSuccess
 
 /** Tab aktif memakai ikon terisi dan berwarna; yang lain ikon garis tanpa warna. */
 @Composable
