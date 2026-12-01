@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS backups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  device TEXT NOT NULL,
+  theme TEXT NOT NULL,
+  accounts TEXT NOT NULL,
+  vault TEXT NOT NULL
+);

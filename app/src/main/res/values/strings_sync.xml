@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_default_url" translatable="false">https://multiakun-sync.jek26go.workers.dev</string>
+
+    <string name="sync_title">Sinkronisasi</string>
+    <string name="sync_never">Belum pernah dicadangkan</string>
+    <string name="sync_busy">Memproses…</string>
+    <string name="sync_last">Sinkron terakhir %1$s</string>
+    <string name="sync_auto_failed">Cadangan otomatis terakhir gagal</string>
+    <string name="sync_explain">Daftar akun dan status limit disimpan di server milikmu. Sesi login dienkripsi di HP ini sebelum dikirim.</string>
+    <string name="sync_url">Alamat server</string>
+    <string name="sync_token">Token akses</string>
+    <string name="sync_token_saved">Token tersimpan (isi untuk mengganti)</string>
+    <string name="sync_password">Kata sandi enkripsi (min. 8)</string>
+    <string name="sync_password_saved">Sandi tersimpan (isi untuk mengganti)</string>
+    <string name="sync_password_warning">Jika kata sandi lupa, sesi login di cadangan tidak bisa dipulihkan.</string>
+    <string name="sync_backup">Cadangkan</string>
+    <string name="sync_restore">Pulihkan</string>
+    <string name="sync_auto">Cadangan otomatis</string>
+    <string name="sync_auto_hint">Saat aplikasi ditinggalkan dan ada perubahan</string>
+    <string name="sync_forget">Putuskan</string>
+    <string name="sync_forget_confirm">Hapus token dan kata sandi dari HP ini? Cadangan di server tidak dihapus.</string>
+    <string name="sync_restore_confirm">Akun dan sesi login dari cadangan akan menimpa akun yang sama di HP ini. Lanjutkan?</string>
+    <string name="sync_backup_done">Cadangan berhasil disimpan</string>
+    <string name="sync_restore_done">Akun berhasil dipulihkan</string>
+    <string name="sync_partial">Sebagian sesi gagal dipulihkan. Akun tersebut perlu masuk lagi.</string>
+    <string name="sync_error_url">Alamat server harus benar dan diawali https://</string>
+    <string name="sync_error_token">Token kosong atau salah</string>
+    <string name="sync_error_short">Kata sandi minimal 8 karakter</string>
+    <string name="sync_error_need_password">Isi kata sandi enkripsi</string>
+    <string name="sync_error_wrong_password">Kata sandi salah atau cadangan rusak</string>
+    <string name="sync_error_no_backup">Belum ada cadangan di server</string>
+    <string name="sync_error_no_login">Tidak ada akun yang sudah masuk, jadi cadangan dibatalkan</string>
+    <string name="sync_error_network">Tidak bisa terhubung ke server</string>
+    <string name="sync_error_server">Server menolak atau bermasalah</string>
+    <string name="sync_error_data">Data cadangan tidak bisa dibaca</string>
+</resources>
