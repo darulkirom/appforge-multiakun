@@ -20,6 +20,9 @@ import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+enum class FillResult { FILLED, OCCUPIED, FAILED }
 
 /** Satu WebView per akun, masing-masing dengan profil (cookie dan storage) sendiri. */
 @SuppressLint("RequiresFeature")
@@ -33,9 +36,9 @@ class WebViewPool(
     private val lastProbe = HashMap<String, Long>()
     private val failed = HashSet<String>()
     private val handler = Handler(Looper.getMainLooper())
-    private val script by lazy {
-        context.resources.openRawResource(R.raw.probe).bufferedReader().use { it.readText() }
-    }
+    private var fillRequest = 0
+    private val script by lazy { raw(R.raw.probe) }
+    private val fillScript by lazy { raw(R.raw.fill) }
 
     val info = InfoStore(context)
 
@@ -67,6 +70,60 @@ class WebViewPool(
             loadUrl(store.lastUrl(id) ?: context.getString(R.string.home_url))
         }
     }
+
+    /**
+     * Membuka halaman akun lalu menempel teks ke kotak chat setelah halaman tampil di layar.
+     * Hanya permintaan terakhir yang dijalankan. Pengiriman tetap dilakukan pengguna.
+     */
+    fun openWithText(id: String, url: String, text: String, onResult: (FillResult) -> Unit) {
+        val request = ++fillRequest
+        val path = Uri.parse(url).path.orEmpty()
+        val call = "($fillScript\n)(${JSONObject.quote(text)}, ${JSONObject.quote(path)})"
+        val existing = views[id]
+        if (existing == null) {
+            store.setLastUrl(id, url)
+            get(id)
+            scheduleFill(request, id, call, FILL_ATTEMPTS, onResult)
+        } else {
+            // Tandai halaman lama agar tidak diisi sebelum halaman baru dimuat.
+            existing.evaluateJavascript("window.__multiakunStale = true") {
+                if (request == fillRequest && views[id] === existing) {
+                    existing.loadUrl(url)
+                    scheduleFill(request, id, call, FILL_ATTEMPTS, onResult)
+                }
+            }
+        }
+    }
+
+    private fun scheduleFill(
+        request: Int,
+        id: String,
+        call: String,
+        left: Int,
+        onResult: (FillResult) -> Unit,
+    ) {
+        handler.postDelayed({
+            if (request != fillRequest) return@postDelayed
+            val view = views[id]
+            when {
+                view == null || left <= 0 -> onResult(FillResult.FAILED)
+                // Tidak mengisi halaman yang tidak terlihat.
+                !view.isShown -> scheduleFill(request, id, call, left - 1, onResult)
+                else -> view.evaluateJavascript(call) { value ->
+                    if (request != fillRequest) return@evaluateJavascript
+                    when (value) {
+                        "\"filled\"" -> onResult(FillResult.FILLED)
+                        "\"occupied\"" -> onResult(FillResult.OCCUPIED)
+                        "\"failed\"" -> onResult(FillResult.FAILED)
+                        else -> scheduleFill(request, id, call, left - 1, onResult)
+                    }
+                }
+            }
+        }, FILL_STEP_MS)
+    }
+
+    private fun raw(resource: Int): String =
+        context.resources.openRawResource(resource).bufferedReader().use { it.readText() }
 
     /** Jalur pesan hanya tersedia untuk halaman dari https://claude.ai. */
     private fun listen(webView: WebView, id: String) {
@@ -178,6 +235,8 @@ class WebViewPool(
     companion object {
         private const val PROBE_GAP_MS = 30_000L
         private const val RENDER_DELAY_MS = 2_500L
+        private const val FILL_STEP_MS = 500L
+        private const val FILL_ATTEMPTS = 40
 
         fun isInternal(url: Uri): Boolean {
             val host = url.host.orEmpty()

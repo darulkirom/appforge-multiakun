@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_chat_url" translatable="false">https://claude.ai/new</string>
+
+    <string name="tab_team">Tim</string>
+    <string name="team_new">Tim baru</string>
+    <string name="team_edit">Kelola tim</string>
+    <string name="team_delete">Hapus tim</string>
+    <string name="team_delete_confirm">Hapus tim %1$s beserta semua tugasnya?</string>
+    <string name="team_name">Nama tim</string>
+    <string name="team_members_hint">Centang anggota. Bulatan di kanan menandai akun utama.</string>
+    <string name="team_save">Simpan</string>
+    <string name="team_refresh">Segarkan</string>
+    <string name="team_menu">Menu</string>
+    <string name="team_empty">Belum ada tim.</string>
+    <string name="team_need_sync">Tim memakai server sinkronisasi. Cadangkan sekali dari Pengaturan → Sinkronisasi.</string>
+    <string name="team_open_settings">Buka Pengaturan</string>
+    <string name="team_summary">Utama: %1$s · %2$d tersedia · %3$d tidak · %4$d tugas terbuka</string>
+    <string name="team_member_line">%1$s · %2$s</string>
+    <string name="team_unknown_account">Akun tidak ada di HP ini</string>
+    <string name="team_state_available">Tersedia</string>
+    <string name="team_state_limited">Limit</string>
+    <string name="team_state_limited_until">Limit sampai %1$s</string>
+    <string name="team_state_logged_out">Belum masuk</string>
+    <string name="team_state_unknown">Belum diketahui</string>
+
+    <string name="team_new_task">Tugas baru</string>
+    <string name="team_edit_task">Ubah tugas</string>
+    <string name="team_delete_task">Hapus tugas</string>
+    <string name="team_delete_task_confirm">Hapus tugas %1$s?</string>
+    <string name="team_task_title">Judul</string>
+    <string name="team_task_body">Isi tugas</string>
+    <string name="team_task_member">Dikerjakan oleh</string>
+    <string name="team_status_todo">Belum dikerjakan</string>
+    <string name="team_status_doing">Belum selesai</string>
+    <string name="team_status_done">Selesai</string>
+    <string name="team_start">Kerjakan</string>
+    <string name="team_continue">Lanjutkan</string>
+    <string name="team_next">Berikutnya</string>
+    <string name="team_combine">Gabungkan hasil</string>
+    <string name="team_new_chat">Kirim ulang di chat baru</string>
+    <string name="team_mark_done">Tandai selesai</string>
+    <string name="team_reopen">Buka lagi</string>
+    <string name="team_move">Pindahkan tugas</string>
+    <string name="team_no_other">Tidak ada anggota lain.</string>
+    <string name="team_no_next">Tidak ada tugas terbuka untuk anggota yang tersedia</string>
+    <string name="team_no_result">Belum ada hasil untuk digabungkan</string>
+    <string name="team_limited_message">%1$s: %2$s. Pindahkan tugas ke anggota lain atau tetap buka?</string>
+    <string name="team_open_anyway">Tetap buka</string>
+
+    <string name="team_result">Hasil</string>
+    <string name="team_result_filled">Hasil ✓</string>
+    <string name="team_paste">Tempel dari clipboard</string>
+    <string name="team_send_result">Kirim hasil</string>
+    <string name="team_send_done">Kirim hasil dan tandai selesai</string>
+
+    <string name="team_continue_prompt">Lanjutkan tugas \"%1$s\" sampai selesai.</string>
+    <string name="team_combine_header">Berikut hasil kerja tim %1$s. Gabungkan menjadi satu hasil yang utuh, dan tandai bagian yang bertentangan atau belum lengkap.</string>
+    <string name="team_combine_item">## %1$s (%2$s)\n%3$s</string>
+
+    <string name="fill_done">Teks ditempel. Periksa, lalu tekan kirim.</string>
+    <string name="fill_occupied">Kotak chat sudah berisi, jadi tidak ditimpa. Teks ada di clipboard.</string>
+    <string name="fill_failed">Tidak bisa menempel otomatis. Tempel manual dari clipboard.</string>
+    <string name="fill_failed_no_clipboard">Teks terlalu besar untuk disalin.</string>
+</resources>

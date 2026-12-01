@@ -14,18 +14,20 @@ enum class Failure {
 
 class SyncException(val failure: Failure) : Exception(failure.name)
 
+private const val BACKUP = "/v1/backup"
+
 /** Klien Worker sinkronisasi. Hanya HTTPS, tanpa mengikuti pengalihan. */
 class SyncApi(private val baseUrl: String, private val token: String) {
-    suspend fun download(): JSONObject = request("GET", null)
+    suspend fun download(): JSONObject = call("GET", BACKUP)
 
     suspend fun upload(body: JSONObject) {
-        request("PUT", body)
+        call("PUT", BACKUP, body)
     }
 
-    private suspend fun request(method: String, body: JSONObject?): JSONObject =
+    suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
             try {
-                val url = URL(baseUrl.trimEnd('/') + "/v1/backup")
+                val url = URL(baseUrl.trimEnd('/') + path)
                 val connection = url.openConnection() as HttpURLConnection
                 try {
                     connection.requestMethod = method
@@ -43,7 +45,11 @@ class SyncApi(private val baseUrl: String, private val token: String) {
                         200 -> parse(connection.inputStream.bufferedReader().use { it.readText() })
                         401 -> throw SyncException(Failure.TOKEN)
                         404 -> throw SyncException(
-                            if (method == "GET") Failure.NO_BACKUP else Failure.URL,
+                            when {
+                                path != BACKUP -> Failure.SERVER
+                                method == "GET" -> Failure.NO_BACKUP
+                                else -> Failure.URL
+                            },
                         )
                         else -> throw SyncException(Failure.SERVER)
                     }
