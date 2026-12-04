@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="download_start">Mengunduh: %1$s</string>
+    <string name="download_saved">Tersimpan: %1$s</string>
+    <string name="download_failed">Gagal mengunduh file</string>
+    <string name="download_failed_code">Gagal mengunduh (kode %1$d)</string>
+    <string name="download_too_big">File terlalu besar untuk diunduh dari halaman ini (maks 40 MB)</string>
+</resources>

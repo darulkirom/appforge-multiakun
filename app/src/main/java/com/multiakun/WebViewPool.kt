@@ -41,6 +41,7 @@ class WebViewPool(
     private val fillScript by lazy { raw(R.raw.fill) }
 
     val info = InfoStore(context)
+    private val downloads = Downloads(context)
 
     fun peek(id: String): WebView? = views[id]
 
@@ -57,6 +58,13 @@ class WebViewPool(
                 .cookieManager.setAcceptCookie(true)
             listen(this, id)
             webViewClient = client(id)
+            val view = this
+            // Unduhan seperti di Chrome: memakai sesi (cookie) akun milik WebView ini.
+            setDownloadListener { url, userAgent, disposition, mime, _ ->
+                downloads.start(view, url, userAgent, disposition, mime) { u ->
+                    ProfileStore.getInstance().getProfile(id)?.cookieManager?.getCookie(u)
+                }
+            }
             webChromeClient = object : WebChromeClient() {
                 override fun onShowFileChooser(
                     view: WebView,
@@ -142,6 +150,15 @@ class WebViewPool(
                     view.settings.userAgentString,
                 )
             }
+        }
+        // Menerima isi file dari tautan blob: yang diminta Downloads.
+        WebViewCompat.addWebMessageListener(
+            webView,
+            "multiakunDownload",
+            setOf("https://claude.ai"),
+        ) { _, message, _, isMainFrame, _ ->
+            val data = message.data
+            if (isMainFrame && data != null) downloads.onBlobMessage(data)
         }
     }
 
@@ -230,6 +247,7 @@ class WebViewPool(
     fun destroyAll() {
         handler.removeCallbacksAndMessages(null)
         views.keys.toList().forEach(::destroy)
+        downloads.close()
     }
 
     companion object {
