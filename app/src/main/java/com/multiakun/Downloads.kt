@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Mengunduh file dari WebView seperti Chrome: lewat DownloadManager (ada notifikasi dan hasilnya
  * masuk folder Download), memakai cookie akun yang sedang dibuka. Tautan blob: dan data: disimpan
- * langsung ke folder Download.
+ * langsung ke folder Download dengan nama asli dari halaman (atribut download).
  */
 class Downloads(private val context: Context) {
     private val io: ExecutorService = Executors.newCachedThreadPool()
@@ -60,7 +60,7 @@ class Downloads(private val context: Context) {
                 pendingBlobs.incrementAndGet()
                 view.evaluateJavascript(BLOB_JS + JSONObject.quote(url) + ")", null)
             }
-            "data" -> io.execute { saveDataUrl(url, null, disposition) }
+            "data" -> io.execute { saveDataUrl(url, null, disposition, null) }
             else -> toast(R.string.download_failed)
         }
     }
@@ -81,6 +81,7 @@ class Downloads(private val context: Context) {
                     obj.optString("data"),
                     obj.optString("mime").ifBlank { null },
                     disposition,
+                    obj.optString("name").ifBlank { null },
                 )
             }
         }
@@ -111,7 +112,7 @@ class Downloads(private val context: Context) {
             return
         }
         val finalMime = target.mime?.takeUnless { it == OCTET } ?: mime?.takeIf { it.isNotBlank() }
-        val name = fileName(target.url, target.disposition ?: disposition, finalMime)
+        val name = fileName(target.url, target.disposition ?: disposition, finalMime, null)
         val ok = runCatching {
             val request = DownloadManager.Request(Uri.parse(target.url)).apply {
                 if (finalMime != null) setMimeType(finalMime)
@@ -180,7 +181,12 @@ class Downloads(private val context: Context) {
 
     // ---------- blob: dan data: ----------
 
-    private fun saveDataUrl(dataUrl: String, mimeHint: String?, disposition: String?) {
+    private fun saveDataUrl(
+        dataUrl: String,
+        mimeHint: String?,
+        disposition: String?,
+        nameHint: String?,
+    ) {
         val comma = dataUrl.indexOf(',')
         if (!dataUrl.startsWith("data:") || comma < 0) {
             toast(R.string.download_failed)
@@ -196,8 +202,13 @@ class Downloads(private val context: Context) {
             toast(R.string.download_failed)
             return
         }
-        val mime = mimeHint ?: header.substringBefore(';').ifBlank { OCTET }
-        val name = fileName("blob:", disposition, mime)
+        var mime = mimeHint ?: header.substringBefore(';').ifBlank { OCTET }
+        val name = fileName("blob:", disposition, mime, nameHint)
+        // Blob tanpa tipe: tebak dari ekstensi nama file supaya aplikasi lain bisa membukanya.
+        if (mime == OCTET) {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.let { mime = it }
+        }
         if (save(name, mime, bytes)) toast(R.string.download_saved, name)
         else toast(R.string.download_failed)
     }
@@ -227,13 +238,21 @@ class Downloads(private val context: Context) {
 
     // ---------- util ----------
 
-    private fun fileName(url: String, disposition: String?, mime: String?): String {
+    private fun fileName(url: String, disposition: String?, mime: String?, hint: String?): String {
         val scheme = Uri.parse(url).scheme
-        val raw = if (scheme == "http" || scheme == "https" || !disposition.isNullOrBlank()) {
-            URLUtil.guessFileName(url, disposition, mime)
-        } else {
-            val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
-            "unduhan-${System.currentTimeMillis()}" + (ext?.let { ".$it" } ?: "")
+        val raw = when {
+            !hint.isNullOrBlank() -> {
+                // Nama dari halaman tanpa ekstensi: lengkapi dari tipe file.
+                val ext = mime?.takeUnless { it == OCTET }
+                    ?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+                if (hint.contains('.') || ext == null) hint else "$hint.$ext"
+            }
+            scheme == "http" || scheme == "https" || !disposition.isNullOrBlank() ->
+                URLUtil.guessFileName(url, disposition, mime)
+            else -> {
+                val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
+                "unduhan-${System.currentTimeMillis()}" + (ext?.let { ".$it" } ?: "")
+            }
         }
         return raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "unduhan" }
     }
@@ -252,11 +271,40 @@ class Downloads(private val context: Context) {
         // Batas ukuran blob: isinya lewat sebagai teks base64, jadi dibatasi agar memori aman.
         private const val MAX_BLOB = 40L * 1024 * 1024
 
+        /**
+         * Dipasang di awal setiap halaman claude.ai: mencatat nama file (atribut download) dari
+         * tautan yang diklik, supaya nama aslinya tidak hilang saat tautan berupa blob:.
+         */
+        val NAME_JS = """
+            (function () {
+              if (window.__maNames) return;
+              var m = window.__maNames = {};
+              function rec(a) {
+                try {
+                  if (a && a.hasAttribute && a.hasAttribute('download') && a.href) {
+                    m[a.href] = a.getAttribute('download') || '';
+                  }
+                } catch (e) {}
+              }
+              var c = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function () {
+                rec(this);
+                return c.apply(this, arguments);
+              };
+              document.addEventListener('click', function (e) {
+                var t = e.target;
+                while (t && t.tagName !== 'A') t = t.parentElement;
+                rec(t);
+              }, true);
+            })();
+        """.trimIndent()
+
         /** Membaca blob di halaman lalu mengirimnya lewat jalur pesan "multiakunDownload". */
         private val BLOB_JS = """
             (async function (u) {
               if (typeof multiakunDownload === 'undefined') return;
               try {
+                const n = (window.__maNames || {})[u] || '';
                 const b = await (await fetch(u)).blob();
                 if (b.size > $MAX_BLOB) {
                   multiakunDownload.postMessage(JSON.stringify({ error: 'big' }));
@@ -264,7 +312,7 @@ class Downloads(private val context: Context) {
                 }
                 const r = new FileReader();
                 r.onload = function () {
-                  multiakunDownload.postMessage(JSON.stringify({ mime: b.type, data: r.result }));
+                  multiakunDownload.postMessage(JSON.stringify({ mime: b.type, name: n, data: r.result }));
                 };
                 r.onerror = function () {
                   multiakunDownload.postMessage(JSON.stringify({ error: 'read' }));

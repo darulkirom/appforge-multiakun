@@ -57,6 +57,10 @@ class WebViewPool(
             ProfileStore.getInstance().getOrCreateProfile(id)
                 .cookieManager.setAcceptCookie(true)
             listen(this, id)
+            // Catat nama file dari tautan unduhan (blob: tidak membawa nama).
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(this, Downloads.NAME_JS, setOf("https://claude.ai"))
+            }
             webViewClient = client(id)
             val view = this
             // Unduhan seperti di Chrome: memakai sesi (cookie) akun milik WebView ini.
