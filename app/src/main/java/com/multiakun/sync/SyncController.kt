@@ -35,6 +35,8 @@ private class Snapshot(
     val sessions: JSONObject,
     val theme: String,
     val hasLogin: Boolean,
+    /** Jumlah akun yang punya cookie login. */
+    val logins: Int,
     val fingerprint: String,
 )
 
@@ -98,8 +100,15 @@ class SyncController(
         val snapshot = snapshot()
         // Perangkat tanpa akun yang masuk tidak boleh menimpa cadangan yang berisi.
         if (!snapshot.hasLogin) throw SyncException(Failure.NO_LOGIN)
-        upload(api.first, snapshot, key, salt)
-        remember(url, token, key, salt, snapshot.fingerprint)
+        val id = try {
+            upload(api.first, snapshot, key, salt, store.base)
+        } catch (e: SyncException) {
+            // Server punya cadangan yang belum dilihat HP ini. Setelah id terbarunya dicatat,
+            // menekan Cadangkan sekali lagi akan menimpanya secara sadar.
+            if (e.failure == Failure.STALE && e.latest > 0) store.base = e.latest
+            throw e
+        }
+        remember(url, token, key, salt, snapshot.fingerprint, id, snapshot.logins)
         toast(R.string.sync_backup_done)
     }
 
@@ -119,7 +128,8 @@ class SyncController(
             ?: throw SyncException(Failure.WRONG_PASSWORD)
         val restored = parseAccounts(data.optJSONArray("accounts"))
         apply(restored, sessions, data.optString("theme"))
-        remember(url, token, key, salt, snapshot().fingerprint)
+        val after = snapshot()
+        remember(url, token, key, salt, after.fingerprint, data.optLong("id"), after.logins)
         toast(R.string.sync_restore_done)
         onRestored()
     }
@@ -133,10 +143,19 @@ class SyncController(
         val salt = store.salt ?: return
         val snapshot = runCatching { snapshot() }.getOrNull() ?: return
         if (!snapshot.hasLogin || snapshot.fingerprint == store.fingerprint) return
+        // Akun yang masuk berkurang (mis. sesi kedaluwarsa): jangan menimpa cadangan yang lebih
+        // lengkap. Cadangan manual tetap bisa dilakukan.
+        if (snapshot.logins < store.logins) {
+            store.autoFailed = true
+            reload()
+            return
+        }
         syncScope.launch {
             syncLock.withLock {
-                runCatching { upload(SyncApi(url, token), snapshot, key, salt) }
-                    .onSuccess {
+                runCatching { upload(SyncApi(url, token), snapshot, key, salt, store.base) }
+                    .onSuccess { id ->
+                        store.base = id
+                        store.logins = snapshot.logins
                         store.fingerprint = snapshot.fingerprint
                         store.lastSync = System.currentTimeMillis()
                         store.autoFailed = false
@@ -175,13 +194,23 @@ class SyncController(
         return SyncApi(url, value) to value
     }
 
-    private fun remember(url: String, token: String, key: ByteArray, salt: ByteArray, print: String) {
+    private fun remember(
+        url: String,
+        token: String,
+        key: ByteArray,
+        salt: ByteArray,
+        print: String,
+        base: Long,
+        logins: Int,
+    ) {
         val value = token.ifEmpty { store.token.orEmpty() }
         store.url = url
         store.token = value
         store.key = key
         store.salt = salt
         store.fingerprint = print
+        store.base = base
+        store.logins = logins
         store.lastSync = System.currentTimeMillis()
         store.autoFailed = false
     }
@@ -191,7 +220,7 @@ class SyncController(
         val sessions = JSONObject()
         val theme = accounts.theme.name
         val identity = StringBuilder(theme)
-        var hasLogin = false
+        var logins = 0
         accounts.load().forEach { account ->
             val info = pool.info.get(account.id)
             meta.put(
@@ -204,25 +233,32 @@ class SyncController(
             )
             val cookies = Sessions.capture(account.id)
             val login = Sessions.loginPart(cookies)
-            if (login.isNotEmpty()) hasLogin = true
+            if (login.isNotEmpty()) logins++
             sessions.put(account.id, JSONArray(cookies))
             // Persentase dan cookie lain sering berubah, jadi tidak memicu unggahan.
             identity.append(account.id).append(account.name)
                 .append(info.status).append(info.resetAt).append(login)
         }
-        return Snapshot(meta, sessions, theme, hasLogin, hash(identity.toString()))
+        return Snapshot(meta, sessions, theme, logins > 0, logins, hash(identity.toString()))
     }
 
-    private suspend fun upload(api: SyncApi, snapshot: Snapshot, key: ByteArray, salt: ByteArray) {
+    private suspend fun upload(
+        api: SyncApi,
+        snapshot: Snapshot,
+        key: ByteArray,
+        salt: ByteArray,
+        base: Long,
+    ): Long {
         val vault = withContext(Dispatchers.Default) {
             Vault.seal(snapshot.sessions.toString(), key, salt)
         }
-        api.upload(
+        return api.upload(
             JSONObject()
                 .put("device", Build.MODEL.take(100).ifEmpty { "Android" })
                 .put("theme", snapshot.theme)
                 .put("accounts", snapshot.accounts)
-                .put("vault", vault),
+                .put("vault", vault)
+                .put("baseId", base),
         )
     }
 

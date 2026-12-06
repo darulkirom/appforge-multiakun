@@ -51,6 +51,16 @@ class SyncStore(context: Context) {
         get() = prefs.getBoolean("auto_failed", false)
         set(value) = prefs.edit().putBoolean("auto_failed", value).apply()
 
+    /** Id cadangan di server yang terakhir dilihat HP ini; 0 berarti belum ada. */
+    var base: Long
+        get() = prefs.getLong("base", 0)
+        set(value) = prefs.edit().putLong("base", value).apply()
+
+    /** Jumlah akun yang sudah masuk saat cadangan atau pemulihan terakhir yang berhasil. */
+    var logins: Int
+        get() = prefs.getInt("logins", 0)
+        set(value) = prefs.edit().putInt("logins", value).apply()
+
     fun clear() = prefs.edit().clear().apply()
 
     private fun hide(name: String, value: ByteArray?) {

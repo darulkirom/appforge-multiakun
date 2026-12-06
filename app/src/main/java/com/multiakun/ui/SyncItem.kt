@@ -202,4 +202,5 @@ private fun message(failure: Failure): Int = when (failure) {
     Failure.NETWORK -> R.string.sync_error_network
     Failure.SERVER -> R.string.sync_error_server
     Failure.BAD_DATA -> R.string.sync_error_data
+    Failure.STALE -> R.string.sync_error_stale
 }

@@ -146,10 +146,11 @@ async function taskRoute(request, env, id) {
 async function backupRoute(request, env) {
   if (request.method === "GET") {
     const row = await env.DB.prepare(
-      "SELECT created_at, device, theme, accounts, vault FROM backups ORDER BY id DESC LIMIT 1",
+      "SELECT id, created_at, device, theme, accounts, vault FROM backups ORDER BY id DESC LIMIT 1",
     ).first();
     if (!row) return reply(404, { error: "no_backup" });
     return reply(200, {
+      id: row.id,
       updatedAt: row.created_at,
       device: row.device,
       theme: row.theme,
@@ -163,21 +164,27 @@ async function backupRoute(request, env) {
     let body;
     try { body = JSON.parse(raw); } catch { return reply(400, { error: "bad_json" }); }
     const accounts = cleanAccounts(body?.accounts);
+    // baseId: id cadangan terakhir yang dilihat klien (0 bila belum ada).
     if (!accounts || !THEMES.includes(body.theme) || !isText(body.device, 100) ||
+        !Number.isSafeInteger(body.baseId) || body.baseId < 0 ||
         !isText(body.vault, MAX_BODY) || body.vault.length < 60 ||
         !/^[A-Za-z0-9+/]+={0,2}$/.test(body.vault)) {
       return reply(400, { error: "bad_data" });
     }
     const now = Date.now();
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO backups (created_at, device, theme, accounts, vault) VALUES (?, ?, ?, ?, ?)",
-      ).bind(now, body.device, body.theme, JSON.stringify(accounts), body.vault),
-      env.DB.prepare(
-        "DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY id DESC LIMIT ?)",
-      ).bind(KEEP),
-    ]);
-    return reply(200, { updatedAt: now });
+    // Sisipkan hanya jika cadangan terbaru di server masih yang dilihat klien (atomik).
+    const insert = await env.DB.prepare(
+      "INSERT INTO backups (created_at, device, theme, accounts, vault) " +
+      "SELECT ?, ?, ?, ?, ? WHERE COALESCE((SELECT MAX(id) FROM backups), 0) = ?",
+    ).bind(now, body.device, body.theme, JSON.stringify(accounts), body.vault, body.baseId).run();
+    if (!insert.meta.changes) {
+      const latest = await env.DB.prepare("SELECT MAX(id) AS id FROM backups").first();
+      return reply(409, { error: "stale", latestId: latest?.id ?? 0 });
+    }
+    await env.DB.prepare(
+      "DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY id DESC LIMIT ?)",
+    ).bind(KEEP).run();
+    return reply(200, { updatedAt: now, id: insert.meta.last_row_id });
   }
   return reply(405, { error: "method_not_allowed" });
 }
