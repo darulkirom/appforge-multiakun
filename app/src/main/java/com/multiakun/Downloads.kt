@@ -19,9 +19,10 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Mengunduh file dari WebView seperti Chrome: lewat DownloadManager (ada notifikasi dan hasilnya
@@ -31,10 +32,11 @@ import java.util.concurrent.atomic.AtomicInteger
 class Downloads(private val context: Context) {
     private val io: ExecutorService = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
-    private val pendingBlobs = AtomicInteger(0)
 
-    @Volatile
-    private var blobDisposition: String? = null
+    /** Permintaan blob yang menunggu jawaban halaman, menurut id acak yang dikirim ke halaman. */
+    private val pendingBlobs = ConcurrentHashMap<String, Pending>()
+
+    private class Pending(val disposition: String?)
 
     /** Dipanggil DownloadListener milik WebView, di thread utama. */
     fun start(
@@ -49,38 +51,47 @@ class Downloads(private val context: Context) {
             "http", "https" -> {
                 val ua = userAgent?.takeIf { it.isNotBlank() } ?: view.settings.userAgentString
                 val referer = view.url
-                io.execute { fetch(url, ua, referer, disposition, mime, cookie) }
+                if (!post { fetch(url, ua, referer, disposition, mime, cookie) }) {
+                    toast(R.string.download_failed)
+                }
             }
             "blob" -> {
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     toast(R.string.download_failed)
                     return
                 }
-                blobDisposition = disposition
-                pendingBlobs.incrementAndGet()
-                view.evaluateJavascript(BLOB_JS + JSONObject.quote(url) + ")", null)
+                val id = UUID.randomUUID().toString()
+                pendingBlobs[id] = Pending(disposition)
+                // Permintaan yang tak dijawab (mis. halaman tanpa jalur pesan) dibuang.
+                main.postDelayed({ pendingBlobs.remove(id) }, BLOB_TIMEOUT_MS)
+                view.evaluateJavascript(
+                    BLOB_JS + JSONObject.quote(url) + "," + JSONObject.quote(id) + ")",
+                    null,
+                )
             }
-            "data" -> io.execute { saveDataUrl(url, null, disposition) }
+            "data" -> if (!post { saveDataUrl(url, null, disposition) }) toast(R.string.download_failed)
             else -> toast(R.string.download_failed)
         }
     }
 
-    /** Jawaban dari halaman untuk permintaan blob di atas. Pesan yang tidak diminta diabaikan. */
+    /**
+     * Jawaban dari halaman untuk permintaan blob di atas, dicocokkan lewat id. Pesan tanpa
+     * permintaan yang menunggu, tanpa id yang dikenal, atau terlalu besar diabaikan.
+     */
     fun onBlobMessage(json: String) {
-        if (pendingBlobs.get() <= 0) return
-        pendingBlobs.decrementAndGet()
-        val disposition = blobDisposition
+        if (pendingBlobs.isEmpty() || json.length > MAX_JSON) return
         // Isi file bisa besar, jadi jangan diurai di thread utama.
-        io.execute {
-            val obj = runCatching { JSONObject(json) }.getOrNull()
+        post {
+            val obj = runCatching { JSONObject(json) }.getOrNull() ?: return@post
+            val pending = pendingBlobs.remove(obj.optString("id")) ?: return@post
+            val error = obj.optString("error")
             when {
-                obj == null -> toast(R.string.download_failed)
-                obj.optString("error") == "big" -> toast(R.string.download_too_big)
-                obj.optString("error").isNotEmpty() -> toast(R.string.download_failed)
+                error == "big" -> toast(R.string.download_too_big)
+                error.isNotEmpty() -> toast(R.string.download_failed)
                 else -> saveDataUrl(
                     obj.optString("data"),
                     obj.optString("mime").ifBlank { null },
-                    disposition,
+                    pending.disposition,
                 )
             }
         }
@@ -88,6 +99,12 @@ class Downloads(private val context: Context) {
 
     fun close() {
         io.shutdown()
+    }
+
+    /** Menjalankan di thread latar; false bila sudah ditutup (mis. saat pemulihan akun). */
+    private fun post(block: () -> Unit): Boolean {
+        if (io.isShutdown) return false
+        return runCatching { io.execute(block) }.isSuccess
     }
 
     // ---------- http(s) ----------
@@ -139,7 +156,8 @@ class Downloads(private val context: Context) {
 
     /**
      * Mengikuti pengalihan sendiri supaya cookie hanya menyertai alamat claude.ai. Header yang
-     * ditambahkan ke DownloadManager ikut terkirim saat pengalihan ke situs lain.
+     * ditambahkan ke DownloadManager ikut terkirim saat pengalihan ke situs lain. Pengalihan ke
+     * skema selain http(s), atau dari https turun ke http, ditolak.
      */
     private fun resolve(
         start: String,
@@ -162,7 +180,11 @@ class Downloads(private val context: Context) {
                 val code = conn.responseCode
                 val location = conn.getHeaderField("Location")
                 if (code in 300..399 && location != null) {
-                    current = URL(URL(current), location).toString()
+                    val next = URL(URL(current), location)
+                    val allowed = next.protocol == "https" ||
+                        (next.protocol == "http" && URL(current).protocol == "http")
+                    if (!allowed) return Target(current, 0, null, null)
+                    current = next.toString()
                 } else {
                     return Target(
                         current,
@@ -235,7 +257,9 @@ class Downloads(private val context: Context) {
             val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }
             "unduhan-${System.currentTimeMillis()}" + (ext?.let { ".$it" } ?: "")
         }
-        return raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "unduhan" }
+        val safe = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().takeLast(MAX_NAME)
+        // Nama kosong atau hanya titik ("." dan "..") bukan nama file.
+        return if (safe.isEmpty() || safe.all { it == '.' }) "unduhan" else safe
     }
 
     private fun toast(res: Int, vararg args: Any) {
@@ -247,31 +271,39 @@ class Downloads(private val context: Context) {
     companion object {
         private const val MAX_HOPS = 6
         private const val TIMEOUT_MS = 15_000
+        private const val MAX_NAME = 200
+        private const val BLOB_TIMEOUT_MS = 120_000L
         private const val OCTET = "application/octet-stream"
 
         // Batas ukuran blob: isinya lewat sebagai teks base64, jadi dibatasi agar memori aman.
         private const val MAX_BLOB = 40L * 1024 * 1024
 
-        /** Membaca blob di halaman lalu mengirimnya lewat jalur pesan "multiakunDownload". */
+        // Panjang pesan terbesar yang masuk akal: base64 (4/3 ukuran) ditambah awalan dan id.
+        private const val MAX_JSON = MAX_BLOB * 4 / 3 + 64 * 1024
+
+        /**
+         * Membaca blob di halaman lalu mengirimnya lewat jalur pesan "multiakunDownload", beserta
+         * id permintaan agar jawabannya cocok dengan unduhan yang diminta.
+         */
         private val BLOB_JS = """
-            (async function (u) {
+            (async function (u, id) {
               if (typeof multiakunDownload === 'undefined') return;
+              const send = function (o) {
+                o.id = id;
+                multiakunDownload.postMessage(JSON.stringify(o));
+              };
               try {
                 const b = await (await fetch(u)).blob();
                 if (b.size > $MAX_BLOB) {
-                  multiakunDownload.postMessage(JSON.stringify({ error: 'big' }));
+                  send({ error: 'big' });
                   return;
                 }
                 const r = new FileReader();
-                r.onload = function () {
-                  multiakunDownload.postMessage(JSON.stringify({ mime: b.type, data: r.result }));
-                };
-                r.onerror = function () {
-                  multiakunDownload.postMessage(JSON.stringify({ error: 'read' }));
-                };
+                r.onload = function () { send({ mime: b.type, data: r.result }); };
+                r.onerror = function () { send({ error: 'read' }); };
                 r.readAsDataURL(b);
               } catch (e) {
-                multiakunDownload.postMessage(JSON.stringify({ error: 'fetch' }));
+                send({ error: 'fetch' });
               }
             })(
         """.trimIndent()

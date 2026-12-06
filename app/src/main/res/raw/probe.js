@@ -3,7 +3,8 @@
   // Pesan limit di halaman, mis. "Anda kehabisan pesan gratis sampai 18.00".
   const LIMIT = /^(anda (telah |sudah )?kehabisan pesan|you(['’]re| are) out of (free |extra )?(messages|usage)|you(['’]ve| have) (hit|reached) your [a-z0-9 -]{0,30}limit)/i;
   const TIME = /(?:sampai|hingga|until|resets?(?: at)?)\s*(?:pukul\s*)?(\d{1,2})(?:[.:](\d{2}))?\s*([ap]\.?m\.?)?(?![\d\/])/i;
-  // Isi chat, ketikan, dan daftar riwayat diabaikan agar tidak salah deteksi.
+  // Isi chat, ketikan, dan daftar riwayat diabaikan agar tidak salah deteksi. Subpohon yang cocok
+  // dilewati seluruhnya saat pemindaian, jadi chat panjang tidak ikut dibaca.
   const SKIP = '[data-testid="user-message"], .font-claude-message, .font-claude-response, [data-is-streaming], [contenteditable="true"], textarea, pre, code, nav';
 
   const resetTime = (text) => {
@@ -20,12 +21,32 @@
     const tomorrow = date.getTime() + 86400000;
     return date.getTime() < Date.now() && tomorrow - Date.now() <= 43200000 ? tomorrow : date.getTime();
   };
+  const clean = (text) => text.replace(/\s+/g, ' ').trim();
+  // Memindai simpul teks (murah) alih-alih membaca textContent setiap elemen, yang untuk
+  // wadah besar berbiaya sebesar seluruh isinya.
   const findBanner = () => {
-    for (const el of document.querySelectorAll('div, p, span')) {
-      const raw = el.textContent;
-      if (!raw || raw.length > 200) continue;
-      const text = raw.replace(/\s+/g, ' ').trim();
-      if (LIMIT.test(text) && !el.closest(SKIP)) return { resetAt: resetTime(text) };
+    const root = document.body || document.documentElement;
+    if (!root) return null;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+        return node.matches(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const own = node.nodeValue;
+      if (!own || own.length < 12 || own.length > 200) continue;
+      let text = clean(own);
+      if (!LIMIT.test(text)) continue;
+      // Jam reset bisa berada di elemen tetangga; naik paling banyak tiga tingkat.
+      let el = node.parentElement;
+      for (let i = 0; i < 3 && el; i++, el = el.parentElement) {
+        const full = clean(el.textContent || '');
+        if (full.length > 200) break;
+        text = full;
+        if (TIME.test(full)) break;
+      }
+      return { resetAt: resetTime(text) };
     }
     return null;
   };
@@ -40,6 +61,8 @@
       pending = true;
       setTimeout(() => {
         pending = false;
+        // Halaman yang tidak terlihat tidak dipindai; pemeriksaan penuh terjadi saat diperbarui.
+        if (document.hidden) return;
         const banner = findBanner();
         const key = banner ? String(banner.resetAt) : '';
         if (banner && key !== last) send({ banner });
