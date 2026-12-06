@@ -8,18 +8,26 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,6 +37,9 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -37,24 +48,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.multiakun.Account
 import com.multiakun.AccountStore
 import com.multiakun.FillResult
 import com.multiakun.R
+import com.multiakun.Status
 import com.multiakun.ThemeMode
 import com.multiakun.WebViewPool
 import com.multiakun.sync.SyncController
 import com.multiakun.team.TeamController
+import com.multiakun.team.TeamRules
 import com.multiakun.update.UpdateController
+import kotlinx.coroutines.launch
 
 /** Teks lebih panjang dari ini hanya disalin, agar halaman tidak macet. */
 private const val MAX_FILL = 30_000
@@ -90,10 +108,21 @@ fun MainScreen(
     val active = accounts.firstOrNull { it.id == activeId } ?: accounts.first()
     var tab by rememberSaveable { mutableStateOf(Tab.CHAT) }
     var dialog by remember { mutableStateOf(Dialog.NONE) }
+    var switcher by remember { mutableStateOf(false) }
+    // Banner limit yang sudah ditutup, menurut akun dan jam reset-nya.
+    var dismissedBanner by remember { mutableStateOf<String?>(null) }
     val team = remember { TeamController(context.applicationContext) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     // Akun sasaran edit, hapus, profil, atau keluar; tidak harus akun aktif.
     var targetId by remember { mutableStateOf<String?>(null) }
     val target = accounts.firstOrNull { it.id == targetId } ?: active
+
+    fun notify(message: Int) {
+        scope.launch {
+            snackbar.showSnackbar(context.getString(message), duration = SnackbarDuration.Long)
+        }
+    }
 
     // Status diperbarui saat tab Akun atau Tim dibuka.
     LaunchedEffect(tab) {
@@ -167,7 +196,7 @@ fun MainScreen(
                 result == FillResult.OCCUPIED -> R.string.fill_occupied
                 else -> R.string.fill_failed
             }
-            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            notify(message)
             onDone()
         }
         if (text.length > MAX_FILL) {
@@ -191,16 +220,53 @@ fun MainScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(active.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
-                    if (tab == Tab.CHAT) {
-                        IconButton(onClick = { pool.peek(active.id)?.reload() }) {
-                            Icon(Icons.Default.Refresh, stringResource(R.string.reload))
+            Column {
+                TopAppBar(
+                    title = {
+                        // Ketuk untuk berpindah akun dari mana saja.
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { switcher = true }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(
+                                active.name,
+                                null,
+                                pool.info.get(active.id).photo,
+                                color = accountColor(active.id),
+                                size = 28.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                active.name,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                stringResource(R.string.ux_switch_account),
+                            )
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (tab == Tab.CHAT) {
+                            IconButton(onClick = { pool.peek(active.id)?.reload() }) {
+                                Icon(Icons.Default.Refresh, stringResource(R.string.reload))
+                            }
+                        }
+                    },
+                )
+                // Garis warna akun, supaya jelas akun mana yang sedang dipakai.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(accountColor(active.id)),
+                )
+            }
         },
         bottomBar = {
             // Disembunyikan saat keyboard tampil agar ruang chat lebih luas.
@@ -208,6 +274,7 @@ fun MainScreen(
                 BottomTabs(tab) { tab = it }
             }
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val content = Modifier
             .fillMaxSize()
@@ -217,6 +284,25 @@ fun MainScreen(
             Tab.CHAT -> Column(content.imePadding()) {
                 team.recording?.takeIf { it.accountId == active.id }?.let {
                     RecordingBar(team, it)
+                }
+                val activeInfo = pool.info.get(active.id)
+                val bannerKey = active.id + ":" + activeInfo.resetAt
+                val limited = TeamRules.isLimited(
+                    activeInfo.status,
+                    activeInfo.resetAt,
+                    System.currentTimeMillis(),
+                )
+                if (limited && dismissedBanner != bannerKey) {
+                    val other = accounts.firstOrNull {
+                        it.id != active.id && pool.info.get(it.id).status == Status.AVAILABLE
+                    }
+                    LimitBanner(
+                        name = active.name,
+                        info = activeInfo,
+                        other = other,
+                        onSwitch = { other?.let { select(it.id) } },
+                        onDismiss = { dismissedBanner = bannerKey },
+                    )
                 }
                 key(active.id, generation) {
                     AndroidView(
@@ -247,6 +333,7 @@ fun MainScreen(
                 onProfile = { show(Dialog.PROFILE, it) },
                 onEdit = { show(Dialog.RENAME, it) },
                 onRefresh = { pool.refresh(it.id) },
+                onRefreshAll = { pool.refreshLoaded() },
                 onDelete = { show(Dialog.DELETE, it) },
                 onAdd = { dialog = Dialog.ADD },
             )
@@ -255,6 +342,7 @@ fun MainScreen(
                 team = team,
                 accounts = accounts,
                 info = pool.info::get,
+                snackbar = snackbar,
                 onOpen = ::openWithText,
                 onSettings = { tab = Tab.SETTINGS },
             )
@@ -269,6 +357,28 @@ fun MainScreen(
                 onWebView = { dialog = Dialog.WEBVIEW },
             )
         }
+    }
+
+    if (switcher) {
+        AccountSwitcher(
+            accounts = accounts,
+            activeId = active.id,
+            info = pool.info::get,
+            onSelect = {
+                switcher = false
+                select(it.id)
+                tab = Tab.CHAT
+            },
+            onAdd = {
+                switcher = false
+                dialog = Dialog.ADD
+            },
+            onManage = {
+                switcher = false
+                tab = Tab.ACCOUNTS
+            },
+            onDismiss = { switcher = false },
+        )
     }
 
     val close = { dialog = Dialog.NONE }
@@ -343,9 +453,7 @@ fun MainScreen(
                 close()
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                }.onFailure {
-                    Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show()
-                }
+                }.onFailure { notify(R.string.no_app) }
             },
             onLogout = { dialog = Dialog.LOGOUT },
             onDismiss = close,

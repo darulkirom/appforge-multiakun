@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -105,6 +107,7 @@ fun TeamEditor(
     )
 }
 
+/** Isian tugas dalam dialog layar penuh: isi tugas bisa sangat panjang. */
 @Composable
 fun TaskEditor(
     task: Task?,
@@ -120,94 +123,75 @@ fun TaskEditor(
                 ?: members.firstOrNull()?.first,
         )
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(stringResource(if (task == null) R.string.team_new_task else R.string.team_edit_task))
-        },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+    FullScreenDialog(
+        title = stringResource(if (task == null) R.string.team_new_task else R.string.team_edit_task),
+        confirmLabel = stringResource(R.string.team_save),
+        confirmEnabled = title.isNotBlank() && body.isNotBlank() && member != null,
+        onConfirm = { onSave(member!!, title.trim(), body) },
+        onDismiss = onDismiss,
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it.take(MAX_TITLE) },
+            label = { Text(stringResource(R.string.team_task_title)) },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = body,
+            onValueChange = { body = it.take(MAX_BODY) },
+            label = { Text(stringResource(R.string.team_task_body)) },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 8,
+        )
+        Text(stringResource(R.string.team_task_member))
+        members.forEach { (id, name) ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { member = id },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.take(MAX_TITLE) },
-                    label = { Text(stringResource(R.string.team_task_title)) },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = body,
-                    onValueChange = { body = it.take(MAX_BODY) },
-                    label = { Text(stringResource(R.string.team_task_body)) },
-                    minLines = 4,
-                    maxLines = 8,
-                )
-                Text(stringResource(R.string.team_task_member))
-                members.forEach { (id, name) ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { member = id },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = id == member, onClick = { member = id })
-                        Text(name)
-                    }
-                }
+                RadioButton(selected = id == member, onClick = { member = id })
+                Text(name)
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = title.isNotBlank() && body.isNotBlank() && member != null,
-                onClick = { onSave(member!!, title.trim(), body) },
-            ) { Text(stringResource(R.string.team_save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
+        }
+    }
 }
 
+/** Hasil tugas dalam dialog layar penuh: bisa sampai 100.000 karakter. */
 @Composable
 fun ResultDialog(task: Task, onSave: (String, Boolean) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var result by remember { mutableStateOf(task.result) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(task.title) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = result,
-                    onValueChange = { result = it.take(MAX_RESULT) },
-                    label = { Text(stringResource(R.string.team_result)) },
-                    minLines = 5,
-                    maxLines = 10,
-                )
-                TextButton(
-                    onClick = {
-                        val clip = context.getSystemService(ClipboardManager::class.java)
-                            .primaryClip
-                        val text = clip?.takeIf { it.itemCount > 0 }
-                            ?.getItemAt(0)?.coerceToText(context)?.toString()
-                        if (!text.isNullOrEmpty()) result = text.take(MAX_RESULT)
-                    },
-                ) { Text(stringResource(R.string.team_paste)) }
-                TextButton(onClick = { onSave(result, true) }) {
-                    Text(stringResource(R.string.team_send_done))
-                }
+    FullScreenDialog(
+        title = task.title,
+        confirmLabel = stringResource(R.string.team_send_result),
+        confirmEnabled = true,
+        onConfirm = { onSave(result, false) },
+        onDismiss = onDismiss,
+    ) {
+        OutlinedTextField(
+            value = result,
+            onValueChange = { result = it.take(MAX_RESULT) },
+            label = { Text(stringResource(R.string.team_result)) },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 10,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                    val text = clip?.takeIf { it.itemCount > 0 }
+                        ?.getItemAt(0)?.coerceToText(context)?.toString()
+                    if (!text.isNullOrEmpty()) result = text.take(MAX_RESULT)
+                },
+            ) { Text(stringResource(R.string.team_paste)) }
+            Button(onClick = { onSave(result, true) }) {
+                Text(stringResource(R.string.team_send_done))
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(result, false) }) {
-                Text(stringResource(R.string.team_send_result))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
+        }
+    }
 }
 
 @Composable
