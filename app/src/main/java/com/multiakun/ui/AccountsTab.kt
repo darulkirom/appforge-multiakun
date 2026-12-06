@@ -1,13 +1,16 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.multiakun.ui
 
-import android.text.format.DateFormat
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,12 +22,16 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,18 +40,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.multiakun.Account
 import com.multiakun.AccountInfo
 import com.multiakun.R
 import com.multiakun.Status
-import java.util.Date
+import kotlinx.coroutines.delay
 
 @Composable
 fun AccountsTab(
@@ -56,99 +65,121 @@ fun AccountsTab(
     onProfile: (Account) -> Unit,
     onEdit: (Account) -> Unit,
     onRefresh: (Account) -> Unit,
+    onRefreshAll: () -> Unit,
     onDelete: (Account) -> Unit,
     onAdd: () -> Unit,
 ) {
-    Column(modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
-        accounts.forEach { account ->
-            key(account.id) {
-                val state = info(account.id)
-                NavigationDrawerItem(
-                    icon = {
-                        Avatar(
-                            account.name,
-                            stringResource(R.string.profile_of, account.name),
-                            state.photo,
-                        ) { onProfile(account) }
-                    },
-                    label = { AccountLabel(account.name, state) },
-                    badge = {
-                        AccountMenu(
-                            account.name,
-                            onEdit = { onEdit(account) },
-                            onRefresh = { onRefresh(account) },
-                            onDelete = { onDelete(account) },
-                        )
-                    },
-                    selected = account.id == activeId,
-                    onClick = { onSelect(account) },
-                )
-            }
+    var refreshing by remember { mutableStateOf(false) }
+    // Pembaruan berjalan di latar tanpa sinyal selesai, jadi indikator ditutup setelah jeda singkat.
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            delay(1_500)
+            refreshing = false
         }
-        NavigationDrawerItem(
-            icon = { Icon(Icons.Default.Add, null) },
-            label = { Text(stringResource(R.string.add_account)) },
-            selected = false,
-            onClick = onAdd,
-        )
-        Text(
-            stringResource(R.string.unofficial),
-            Modifier.padding(12.dp),
-            style = MaterialTheme.typography.bodySmall,
-        )
+    }
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            onRefreshAll()
+        },
+        modifier = modifier,
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            accounts.forEach { account ->
+                key(account.id) {
+                    AccountRow(
+                        account = account,
+                        selected = account.id == activeId,
+                        state = info(account.id),
+                        onSelect = { onSelect(account) },
+                        onProfile = { onProfile(account) },
+                        onEdit = { onEdit(account) },
+                        onRefresh = { onRefresh(account) },
+                        onDelete = { onDelete(account) },
+                    )
+                }
+            }
+            OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Add, null)
+                Text(stringResource(R.string.add_account), Modifier.padding(start = 8.dp))
+            }
+            Text(
+                stringResource(R.string.unofficial),
+                Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
-/** Nama akun, rincian kecil di bawahnya, dan status limit di sampingnya. */
 @Composable
-private fun AccountLabel(name: String, info: AccountInfo) {
-    val resetPassed = info.status == Status.LIMITED &&
-        info.resetAt > 0 && System.currentTimeMillis() > info.resetAt
-    val label = when {
-        resetPassed -> R.string.status_recheck
-        info.status == Status.AVAILABLE -> R.string.status_available
-        info.status == Status.LIMITED -> R.string.status_limited
-        info.status == Status.LOGGED_OUT -> R.string.status_logged_out
-        else -> R.string.status_unknown
-    }
-    val color = when {
-        resetPassed -> MaterialTheme.colorScheme.secondaryContainer
-        info.status == Status.LIMITED -> MaterialTheme.colorScheme.errorContainer
-        info.status == Status.AVAILABLE -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    val detail = when {
-        info.status == Status.LIMITED && info.resetAt > 0 -> stringResource(
-            R.string.detail_reset,
-            DateFormat.format("dd/MM HH:mm", Date(info.resetAt)).toString(),
+private fun AccountRow(
+    account: Account,
+    selected: Boolean,
+    state: AccountInfo,
+    onSelect: () -> Unit,
+    onProfile: () -> Unit,
+    onEdit: () -> Unit,
+    onRefresh: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow)
+            .clickable(onClick = onSelect)
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(
+            account.name,
+            stringResource(R.string.profile_of, account.name),
+            state.photo,
+            onClick = onProfile,
+            color = accountColor(account.id),
         )
-        info.limitedModels.isNotEmpty() ->
-            stringResource(R.string.detail_model, info.limitedModels)
-        info.status == Status.AVAILABLE && info.percent >= 0 ->
-            stringResource(R.string.detail_used, info.percent)
-        else -> null
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail != null) {
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+        ) {
+            Text(
+                account.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium,
+            )
+            accountDetail(state)?.let {
                 Text(
-                    detail,
-                    style = MaterialTheme.typography.labelSmall,
+                    it,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            if (state.status == Status.AVAILABLE && state.percent >= 0) {
+                LinearProgressIndicator(
+                    progress = { state.percent / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    color = if (state.percent >= 90) scheme.error else scheme.primary,
                 )
             }
         }
-        Text(
-            stringResource(label),
-            Modifier
-                .padding(start = 4.dp)
-                .background(color, RoundedCornerShape(8.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-        )
+        StatusChip(state)
+        AccountMenu(account.name, onEdit = onEdit, onRefresh = onRefresh, onDelete = onDelete)
     }
 }
 
@@ -182,18 +213,21 @@ private fun AccountMenu(
     }
 }
 
-/** Foto profil bila ada, selain itu inisial nama akun. */
+/** Foto profil bila ada, selain itu inisial nama akun di atas warna penanda akun. */
 @Composable
 fun Avatar(
     name: String,
     description: String?,
     photo: ImageBitmap?,
     onClick: (() -> Unit)? = null,
+    color: Color = Color.Unspecified,
+    size: Dp = 40.dp,
 ) {
+    val plain = color == Color.Unspecified
     var modifier = Modifier
-        .size(40.dp)
+        .size(size)
         .clip(CircleShape)
-        .background(MaterialTheme.colorScheme.primary)
+        .background(if (plain) MaterialTheme.colorScheme.primary else color)
     if (onClick != null) modifier = modifier.clickable(onClick = onClick)
     if (description != null) modifier = modifier.semantics { contentDescription = description }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -202,8 +236,12 @@ fun Avatar(
         } else {
             Text(
                 name.trim().take(1).uppercase(),
-                color = MaterialTheme.colorScheme.onPrimary,
-                style = MaterialTheme.typography.titleMedium,
+                color = if (plain) MaterialTheme.colorScheme.onPrimary else Color.White,
+                style = if (size < 36.dp) {
+                    MaterialTheme.typography.labelLarge
+                } else {
+                    MaterialTheme.typography.titleMedium
+                },
             )
         }
     }

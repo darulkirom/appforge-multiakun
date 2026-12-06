@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ux_switch_account">Ganti akun</string>
+    <string name="ux_switcher_title">Ganti akun</string>
+    <string name="ux_switcher_manage">Kelola akun</string>
+    <string name="ux_selected">Dipilih</string>
+    <string name="ux_banner_limited">%1$s sedang limit.</string>
+    <string name="ux_banner_limited_until">%1$s limit sampai %2$s.</string>
+    <string name="ux_banner_switch">Pindah ke %1$s</string>
+    <string name="ux_banner_dismiss">Tutup</string>
+    <string name="ux_filter_all">Semua</string>
+    <string name="ux_filter_open">Terbuka</string>
+    <string name="ux_filter_done">Selesai</string>
+    <string name="ux_no_tasks">Tidak ada tugas pada filter ini.</string>
+    <string name="ux_task_deleted">Tugas %1$s dihapus</string>
+    <string name="ux_undo">Urungkan</string>
+    <string name="ux_team_empty_hint">Buat tim untuk membagi tugas ke beberapa akun.</string>
+    <string name="ux_close">Tutup</string>
+</resources>
