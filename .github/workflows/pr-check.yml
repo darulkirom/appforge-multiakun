@@ -1,0 +1,49 @@
+name: Cek PR (build tanpa rilis)
+
+# Membangun dan menjalankan test pada setiap pull request, tanpa menandatangani atau menerbitkan rilis.
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Prepare Android SDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
+
+      - name: Generate splash video
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg python3-pil > /dev/null
+          mkdir -p app/src/main/res/raw
+          /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
+
+      - name: Unit tests
+        run: gradle :app:testReleaseUnitTest --stacktrace
+
+      - name: Build release APK (tidak ditandatangani)
+        run: gradle :app:assembleRelease --stacktrace
