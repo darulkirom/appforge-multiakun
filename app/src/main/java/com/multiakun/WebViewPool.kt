@@ -1,6 +1,7 @@
 package com.multiakun
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -24,7 +25,13 @@ import org.json.JSONObject
 
 enum class FillResult { FILLED, OCCUPIED, FAILED }
 
-/** Satu WebView per akun, masing-masing dengan profil (cookie dan storage) sendiri. */
+/**
+ * Satu WebView per akun, masing-masing dengan profil (cookie dan storage) sendiri.
+ *
+ * Jumlah WebView yang hidup dibatasi menurut RAM perangkat ([maxLive]). Yang paling lama tidak
+ * dipakai dilepas; halamannya dimuat lagi dari alamat terakhir saat akun dibuka. Akun yang sedang
+ * tampil tidak pernah dilepas.
+ */
 @SuppressLint("RequiresFeature")
 class WebViewPool(
     private val context: Context,
@@ -34,34 +41,54 @@ class WebViewPool(
 ) {
     private val views = HashMap<String, WebView>()
     private val lastProbe = HashMap<String, Long>()
+    private val lastUsed = HashMap<String, Long>()
     private val failed = HashSet<String>()
+
+    /** WebView yang dimuat sebentar hanya untuk membaca status akun, lalu dilepas. */
+    private val temporary = HashSet<String>()
+
+    /** Akun yang terakhir diminta tampil oleh UI. */
+    private var current: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private var fillRequest = 0
     private val script by lazy { raw(R.raw.probe) }
     private val fillScript by lazy { raw(R.raw.fill) }
+    private val maxLive = liveLimit()
+    private val trimTask = Runnable { trim() }
 
     val info = InfoStore(context)
     private val downloads = Downloads(context)
 
     fun peek(id: String): WebView? = views[id]
 
+    /** WebView untuk ditampilkan; menjadikan akun ini yang aktif. */
+    fun get(id: String): WebView {
+        temporary.remove(id)
+        val view = views[id] ?: create(id)
+        touch(id)
+        return view
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    fun get(id: String): WebView = views.getOrPut(id) {
-        WebView(context).apply {
+    private fun create(id: String): WebView {
+        val created = WebView(context).apply {
             // Wajib dipanggil sebelum operasi lain pada WebView.
             WebViewCompat.setProfile(this, id)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = true
+            // Saat tidak terlihat, renderer boleh dimatikan sistem lebih dulu daripada seluruh app.
+            // Bila itu terjadi, onRenderProcessGone memuat ulang halaman akun yang tampil.
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
             ProfileStore.getInstance().getOrCreateProfile(id)
                 .cookieManager.setAcceptCookie(true)
             listen(this, id)
             webViewClient = client(id)
-            val view = this
+            val self = this
             // Unduhan seperti di Chrome: memakai sesi (cookie) akun milik WebView ini.
             setDownloadListener { url, userAgent, disposition, mime, _ ->
-                downloads.start(view, url, userAgent, disposition, mime) { u ->
+                downloads.start(self, url, userAgent, disposition, mime) { u ->
                     ProfileStore.getInstance().getProfile(id)?.cookieManager?.getCookie(u)
                 }
             }
@@ -77,6 +104,8 @@ class WebViewPool(
             }
             loadUrl(store.lastUrl(id) ?: context.getString(R.string.home_url))
         }
+        views[id] = created
+        return created
     }
 
     /**
@@ -93,6 +122,7 @@ class WebViewPool(
             get(id)
             scheduleFill(request, id, call, FILL_ATTEMPTS, onResult)
         } else {
+            get(id)
             // Tandai halaman lama agar tidak diisi sebelum halaman baru dimuat.
             existing.evaluateJavascript("window.__multiakunStale = true") {
                 if (request == fillRequest && views[id] === existing) {
@@ -149,6 +179,8 @@ class WebViewPool(
                     { url -> ProfileStore.getInstance().getProfile(id)?.cookieManager?.getCookie(url) },
                     view.settings.userAgentString,
                 )
+                // Status sudah terbaca; WebView sementara tidak perlu hidup lebih lama.
+                if (id in temporary) handler.post { releaseTemporary(id) }
             }
         }
         // Menerima isi file dari tautan blob: yang diminta Downloads.
@@ -175,9 +207,19 @@ class WebViewPool(
     /** Perbarui akun yang sedang termuat. */
     fun refreshLoaded() = views.keys.toList().forEach { probe(it) }
 
-    /** Perbarui satu akun; dimuat di latar bila belum pernah dibuka. */
+    /** Perbarui satu akun; bila belum termuat, dimuat sebentar di latar lalu dilepas lagi. */
     fun refresh(id: String) {
-        if (id in views) probe(id, force = true) else get(id)
+        if (id in views) {
+            probe(id, force = true)
+            return
+        }
+        temporary += id
+        create(id)
+        handler.postDelayed({ releaseTemporary(id) }, TEMPORARY_MS)
+    }
+
+    private fun releaseTemporary(id: String) {
+        if (id in temporary && id != current) release(id)
     }
 
     /** Muat ulang hanya halaman yang gagal dimuat, setelah internet kembali. */
@@ -210,17 +252,64 @@ class WebViewPool(
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            val visible = id == current
             destroy(id)
-            onCrash()
+            // Hanya akun yang tampil yang perlu digambar ulang; yang di latar dimuat saat dibuka.
+            if (visible) onCrash()
             return true
         }
     }
 
+    private fun touch(id: String) {
+        val now = SystemClock.elapsedRealtime()
+        lastUsed[id] = now
+        if (current == id) return
+        // Akun yang baru ditinggalkan mulai dihitung menganggur dari sekarang.
+        current?.let { lastUsed[it] = now }
+        current = id
+        trim()
+    }
+
+    /**
+     * Lepas WebView yang paling lama tidak dipakai. Akun yang tampil tidak pernah dilepas.
+     * Batas lunak [maxLive] hanya berlaku bagi yang sudah menganggur [IDLE_MS], supaya akun yang
+     * masih membalas tidak terputus; batas keras [maxLive] + 1 berlaku selalu. [force] menyisakan
+     * hanya akun yang tampil (dipakai saat memori sistem sempit).
+     */
+    fun trim(force: Boolean = false) {
+        handler.removeCallbacks(trimTask)
+        val now = SystemClock.elapsedRealtime()
+        var live = views.size
+        for (id in views.keys.filter { it != current }.sortedBy { lastUsed[it] ?: 0L }) {
+            val idle = now - (lastUsed[id] ?: 0L) >= IDLE_MS
+            val limit = when {
+                force -> 1
+                idle -> maxLive
+                else -> maxLive + 1
+            }
+            if (live <= limit) break
+            release(id)
+            live--
+        }
+        // Sisanya belum menganggur cukup lama; periksa lagi nanti.
+        if (!force && views.size > maxLive) handler.postDelayed(trimTask, TRIM_RECHECK_MS)
+    }
+
+    /** Simpan cookie dan alamat terakhir, lalu lepas WebView-nya. */
+    private fun release(id: String) {
+        ProfileStore.getInstance().getProfile(id)?.cookieManager?.flush()
+        destroy(id)
+    }
+
     private fun destroy(id: String) {
         lastProbe.remove(id)
+        lastUsed.remove(id)
+        temporary.remove(id)
         failed.remove(id)
+        if (current == id) current = null
         views.remove(id)?.let { view ->
             view.url?.takeIf { isRestorable(Uri.parse(it)) }?.let { store.setLastUrl(id, it) }
+            view.stopLoading()
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
         }
@@ -247,7 +336,20 @@ class WebViewPool(
     fun destroyAll() {
         handler.removeCallbacksAndMessages(null)
         views.keys.toList().forEach(::destroy)
+        current = null
         downloads.close()
+    }
+
+    /** Batas WebView hidup menurut RAM total: 2 untuk sekitar 4 GB, 3 untuk 6 GB, 4 selebihnya. */
+    private fun liveLimit(): Int {
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+        val megabytes = memory.totalMem / (1024 * 1024)
+        return when {
+            megabytes <= 5_000 -> 2
+            megabytes <= 8_000 -> 3
+            else -> 4
+        }
     }
 
     companion object {
@@ -255,6 +357,9 @@ class WebViewPool(
         private const val RENDER_DELAY_MS = 2_500L
         private const val FILL_STEP_MS = 500L
         private const val FILL_ATTEMPTS = 40
+        private const val IDLE_MS = 5 * 60_000L
+        private const val TEMPORARY_MS = 45_000L
+        private const val TRIM_RECHECK_MS = 60_000L
 
         fun isInternal(url: Uri): Boolean {
             val host = url.host.orEmpty()

@@ -35,6 +35,12 @@ import com.multiakun.update.AppState
 import com.multiakun.update.UpdateController
 import kotlinx.coroutines.launch
 
+// Tingkat onTrimMemory yang berarti memori sistem sempit (konstanta ComponentCallbacks2 sudah
+// usang sejak API 34, nilainya tetap).
+private const val TRIM_RUNNING_LOW = 10
+private const val TRIM_RUNNING_CRITICAL = 15
+private const val TRIM_BACKGROUND = 40
+
 @SuppressLint("RequiresFeature")
 class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -205,6 +211,18 @@ class MainActivity : ComponentActivity() {
         AppState.visible = false
         sync?.autoBackup()
         super.onStop()
+    }
+
+    /**
+     * Memori sistem sempit: sisakan hanya WebView akun yang tampil. Tingkat UI_HIDDEN (20) sengaja
+     * tidak termasuk, supaya akun lain yang sedang membalas tidak terputus saat pengguna sebentar
+     * membuka aplikasi lain.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val tight = level == TRIM_RUNNING_LOW || level == TRIM_RUNNING_CRITICAL ||
+            level >= TRIM_BACKGROUND
+        if (tight) pool?.trim(force = true)
     }
 
     override fun onDestroy() {

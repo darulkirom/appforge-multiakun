@@ -99,7 +99,8 @@ fun MainScreen(
     LaunchedEffect(tab) {
         if (tab == Tab.ACCOUNTS || tab == Tab.TEAM) pool.refreshLoaded()
         if (tab == Tab.TEAM) {
-            team.captureLinks { pool.peek(it)?.url }
+            // WebView yang sudah dilepas karena RAM tidak punya alamat lagi; pakai alamat tersimpan.
+            team.captureLinks { pool.peek(it)?.url ?: store.lastUrl(it) }
             team.refresh()
         }
     }
