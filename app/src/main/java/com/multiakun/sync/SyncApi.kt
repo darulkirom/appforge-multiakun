@@ -9,10 +9,11 @@ import java.net.URL
 
 enum class Failure {
     URL, TOKEN, PASSWORD_SHORT, NEED_PASSWORD, WRONG_PASSWORD,
-    NO_BACKUP, NO_LOGIN, NETWORK, SERVER, BAD_DATA,
+    NO_BACKUP, NO_LOGIN, NETWORK, SERVER, BAD_DATA, STALE,
 }
 
-class SyncException(val failure: Failure) : Exception(failure.name)
+/** [latest] diisi untuk STALE: id cadangan terbaru di server. */
+class SyncException(val failure: Failure, val latest: Long = 0) : Exception(failure.name)
 
 private const val BACKUP = "/v1/backup"
 
@@ -20,9 +21,8 @@ private const val BACKUP = "/v1/backup"
 class SyncApi(private val baseUrl: String, private val token: String) {
     suspend fun download(): JSONObject = call("GET", BACKUP)
 
-    suspend fun upload(body: JSONObject) {
-        call("PUT", BACKUP, body)
-    }
+    /** Mengembalikan id cadangan baru di server. */
+    suspend fun upload(body: JSONObject): Long = call("PUT", BACKUP, body).optLong("id")
 
     suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
@@ -51,6 +51,7 @@ class SyncApi(private val baseUrl: String, private val token: String) {
                                 else -> Failure.URL
                             },
                         )
+                        409 -> throw SyncException(Failure.STALE, latestOf(connection))
                         else -> throw SyncException(Failure.SERVER)
                     }
                 } finally {
@@ -60,6 +61,10 @@ class SyncApi(private val baseUrl: String, private val token: String) {
                 throw SyncException(Failure.NETWORK)
             }
         }
+
+    private fun latestOf(connection: HttpURLConnection): Long = runCatching {
+        JSONObject(connection.errorStream.bufferedReader().use { it.readText() }).optLong("latestId")
+    }.getOrDefault(0)
 
     private fun parse(text: String): JSONObject =
         runCatching { JSONObject(text) }.getOrNull() ?: throw SyncException(Failure.BAD_DATA)

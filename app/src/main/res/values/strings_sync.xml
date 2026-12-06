@@ -34,4 +34,5 @@
     <string name="sync_error_network">Tidak bisa terhubung ke server</string>
     <string name="sync_error_server">Server menolak atau bermasalah</string>
     <string name="sync_error_data">Data cadangan tidak bisa dibaca</string>
+    <string name="sync_error_stale">Cadangan di server lebih baru dari yang terakhir dilihat HP ini. Pulihkan dulu, atau tekan Cadangkan sekali lagi untuk menimpanya.</string>
 </resources>

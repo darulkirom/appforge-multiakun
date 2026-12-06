@@ -12,18 +12,36 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 class AccountStore(context: Context) {
     private val prefs = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
 
-    fun load(): List<Account> = runCatching {
-        val array = JSONArray(prefs.getString("list", "[]"))
-        List(array.length()) {
-            val item = array.getJSONObject(it)
-            Account(item.getString("id"), item.getString("name"))
-        }
-    }.getOrDefault(emptyList())
+    /**
+     * Entri yang rusak dilewati. Jika seluruh daftar tidak terbaca atau kosong, dipakai salinan
+     * daftar sebelumnya, supaya pemanggil tidak menggantinya dengan satu akun kosong lalu menimpanya.
+     */
+    fun load(): List<Account> =
+        parse(prefs.getString(LIST, null))?.takeIf { it.isNotEmpty() }
+            ?: parse(prefs.getString(BACKUP, null)).orEmpty()
 
     fun save(accounts: List<Account>) {
         val array = JSONArray()
         accounts.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name)) }
-        prefs.edit().putString("list", array.toString()).apply()
+        val previous = prefs.getString(LIST, null)
+        prefs.edit().apply {
+            // Daftar sebelumnya disimpan sebagai salinan bila sah dan tidak kosong.
+            if (parse(previous)?.isNotEmpty() == true) putString(BACKUP, previous)
+            putString(LIST, array.toString())
+        }.apply()
+    }
+
+    private fun parse(raw: String?): List<Account>? {
+        val text = raw ?: return null
+        return runCatching {
+            val array = JSONArray(text)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id")
+                val name = item.optString("name")
+                if (id.isNotEmpty() && name.isNotEmpty()) Account(id, name) else null
+            }
+        }.getOrNull()
     }
 
     var activeId: String?
@@ -46,4 +64,9 @@ class AccountStore(context: Context) {
         set(value) = prefs.edit().putStringSet("pending", value).apply()
 
     fun newId(): String = "acc_" + System.currentTimeMillis()
+
+    private companion object {
+        const val LIST = "list"
+        const val BACKUP = "list_bak"
+    }
 }

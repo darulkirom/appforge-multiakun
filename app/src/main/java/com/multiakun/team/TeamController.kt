@@ -198,7 +198,9 @@ class TeamController(context: Context) {
                 runCatching { TaskStatus.valueOf(item.getString("status")) }
                     .getOrDefault(TaskStatus.TODO),
                 item.optString("result"),
-                item.optString("chatUrl"),
+                // Tautan dari server hanya dipercaya bila menunjuk chat claude.ai; selain itu
+                // dianggap kosong (tugas membuka chat baru) sebelum sampai ke WebView.
+                item.optString("chatUrl").takeIf { it.startsWith(CHAT_PREFIX) }.orEmpty(),
             )
         }
         return Board(teams, tasks)
