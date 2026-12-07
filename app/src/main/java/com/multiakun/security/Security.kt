@@ -50,7 +50,11 @@ class SecurityController(private val activity: FragmentActivity) {
         BiometricManager.from(activity).canAuthenticate(AUTHENTICATORS) ==
             BiometricManager.BIOMETRIC_SUCCESS
 
-    /** Mengembalikan false bila HP belum punya kunci layar atau biometrik. */
+    /**
+     * Mengembalikan false bila HP belum punya kunci layar atau biometrik. Nama JVM dibedakan agar
+     * tidak bentrok dengan setter bawaan properti.
+     */
+    @JvmName("changeLock")
     fun setLock(on: Boolean): Boolean {
         if (on && !available()) return false
         lock = on
@@ -62,6 +66,7 @@ class SecurityController(private val activity: FragmentActivity) {
         return true
     }
 
+    @JvmName("changeSecure")
     fun setSecure(on: Boolean) {
         secure = on
         prefs.edit().putBoolean("secure", on).apply()
