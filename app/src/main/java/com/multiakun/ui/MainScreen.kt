@@ -32,16 +32,14 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -107,15 +104,16 @@ fun MainScreen(
     var activeId by remember { mutableStateOf(store.activeId) }
     val active = accounts.firstOrNull { it.id == activeId } ?: accounts.first()
     var tab by rememberSaveable { mutableStateOf(Tab.CHAT) }
-    var dialog by remember { mutableStateOf(Dialog.NONE) }
-    var switcher by remember { mutableStateOf(false) }
+    // Dialog dan pengalih akun tetap terbuka saat layar diputar atau dilipat.
+    var dialog by rememberSaveable { mutableStateOf(Dialog.NONE) }
+    var switcher by rememberSaveable { mutableStateOf(false) }
     // Banner limit yang sudah ditutup, menurut akun dan jam reset-nya.
     var dismissedBanner by remember { mutableStateOf<String?>(null) }
     val team = remember { TeamController(context.applicationContext) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     // Akun sasaran edit, hapus, profil, atau keluar; tidak harus akun aktif.
-    var targetId by remember { mutableStateOf<String?>(null) }
+    var targetId by rememberSaveable { mutableStateOf<String?>(null) }
     val target = accounts.firstOrNull { it.id == targetId } ?: active
 
     fun notify(message: Int) {
@@ -218,144 +216,164 @@ fun MainScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = {
-                        // Ketuk untuk berpindah akun dari mana saja.
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { switcher = true }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Avatar(
-                                active.name,
-                                null,
-                                pool.info.get(active.id).photo,
-                                color = accountColor(active.id),
-                                size = 28.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                active.name,
-                                modifier = Modifier.weight(1f, fill = false),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                Icons.Default.ArrowDropDown,
-                                stringResource(R.string.ux_switch_account),
-                            )
-                        }
+    // Bar di bawah (HP) atau rail di sisi (tablet, terlipat terbuka). Disembunyikan saat keyboard
+    // tampil agar ruang chat lebih luas.
+    val suiteState = rememberNavigationSuiteScaffoldState()
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) suiteState.hide() else suiteState.show()
+    }
+
+    NavigationSuiteScaffold(
+        navigationSuiteItems = {
+            Tab.entries.forEach { entry ->
+                val selected = entry == tab
+                item(
+                    selected = selected,
+                    onClick = { tab = entry },
+                    // Tab aktif memakai ikon terisi; yang lain ikon garis.
+                    icon = {
+                        Icon(painterResource(if (selected) entry.filled else entry.icon), null)
                     },
-                    actions = {
-                        if (tab == Tab.CHAT) {
-                            IconButton(onClick = { pool.peek(active.id)?.reload() }) {
-                                Icon(Icons.Default.Refresh, stringResource(R.string.reload))
-                            }
-                        }
-                    },
-                )
-                // Garis warna akun, supaya jelas akun mana yang sedang dipakai.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .background(accountColor(active.id)),
+                    label = { Text(stringResource(entry.label)) },
                 )
             }
         },
-        bottomBar = {
-            // Disembunyikan saat keyboard tampil agar ruang chat lebih luas.
-            if (!WindowInsets.isImeVisible) {
-                BottomTabs(tab) { tab = it }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        val content = Modifier
-            .fillMaxSize()
-            .padding(padding)
-            .consumeWindowInsets(padding)
-        when (tab) {
-            Tab.CHAT -> Column(content.imePadding()) {
-                team.recording?.takeIf { it.accountId == active.id }?.let {
-                    RecordingBar(team, it)
-                }
-                val activeInfo = pool.info.get(active.id)
-                val bannerKey = active.id + ":" + activeInfo.resetAt
-                val limited = TeamRules.isLimited(
-                    activeInfo.status,
-                    activeInfo.resetAt,
-                    System.currentTimeMillis(),
-                )
-                if (limited && dismissedBanner != bannerKey) {
-                    val other = accounts.firstOrNull {
-                        it.id != active.id && pool.info.get(it.id).status == Status.AVAILABLE
-                    }
-                    LimitBanner(
-                        name = active.name,
-                        info = activeInfo,
-                        other = other,
-                        onSwitch = { other?.let { select(it.id) } },
-                        onDismiss = { dismissedBanner = bannerKey },
-                    )
-                }
-                key(active.id, generation) {
-                    AndroidView(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        factory = {
-                            pool.get(active.id).also { view ->
-                                (view.parent as? ViewGroup)?.removeView(view)
-                                view.layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
+        state = suiteState,
+    ) {
+        Scaffold(
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            // Ketuk untuk berpindah akun dari mana saja.
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { switcher = true }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(
+                                    active.name,
+                                    null,
+                                    pool.info.get(active.id).photo,
+                                    color = accountColor(active.id),
+                                    size = 28.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    active.name,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    stringResource(R.string.ux_switch_account),
                                 )
                             }
                         },
+                        actions = {
+                            if (tab == Tab.CHAT) {
+                                IconButton(onClick = { pool.peek(active.id)?.reload() }) {
+                                    Icon(Icons.Default.Refresh, stringResource(R.string.reload))
+                                }
+                            }
+                        },
+                    )
+                    // Garis warna akun, supaya jelas akun mana yang sedang dipakai.
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(accountColor(active.id)),
                     )
                 }
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            val content = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+            when (tab) {
+                Tab.CHAT -> Column(content.imePadding()) {
+                    team.recording?.takeIf { it.accountId == active.id }?.let {
+                        RecordingBar(team, it)
+                    }
+                    val activeInfo = pool.info.get(active.id)
+                    val bannerKey = active.id + ":" + activeInfo.resetAt
+                    val limited = TeamRules.isLimited(
+                        activeInfo.status,
+                        activeInfo.resetAt,
+                        System.currentTimeMillis(),
+                    )
+                    if (limited && dismissedBanner != bannerKey) {
+                        val other = accounts.firstOrNull {
+                            it.id != active.id && pool.info.get(it.id).status == Status.AVAILABLE
+                        }
+                        LimitBanner(
+                            name = active.name,
+                            info = activeInfo,
+                            other = other,
+                            onSwitch = { other?.let { select(it.id) } },
+                            onDismiss = { dismissedBanner = bannerKey },
+                        )
+                    }
+                    key(active.id, generation) {
+                        AndroidView(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            factory = {
+                                pool.get(active.id).also { view ->
+                                    (view.parent as? ViewGroup)?.removeView(view)
+                                    view.layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
+                Tab.ACCOUNTS -> AccountsTab(
+                    modifier = content,
+                    accounts = accounts,
+                    activeId = active.id,
+                    info = pool.info::get,
+                    onSelect = {
+                        select(it.id)
+                        tab = Tab.CHAT
+                    },
+                    onProfile = { show(Dialog.PROFILE, it) },
+                    onEdit = { show(Dialog.RENAME, it) },
+                    onRefresh = { pool.refresh(it.id) },
+                    onRefreshAll = { pool.refreshLoaded() },
+                    onDelete = { show(Dialog.DELETE, it) },
+                    onAdd = { dialog = Dialog.ADD },
+                )
+                Tab.TEAM -> TeamTab(
+                    modifier = content,
+                    team = team,
+                    accounts = accounts,
+                    info = pool.info::get,
+                    snackbar = snackbar,
+                    onOpen = ::openWithText,
+                    onSettings = { tab = Tab.SETTINGS },
+                )
+                Tab.SETTINGS -> SettingsTab(
+                    modifier = content.imePadding(),
+                    theme = store.theme,
+                    activeName = active.name,
+                    updates = updates,
+                    sync = sync,
+                    onTheme = { dialog = Dialog.THEME },
+                    onPasteLink = { dialog = Dialog.LINK },
+                    onWebView = { dialog = Dialog.WEBVIEW },
+                )
             }
-            Tab.ACCOUNTS -> AccountsTab(
-                modifier = content,
-                accounts = accounts,
-                activeId = active.id,
-                info = pool.info::get,
-                onSelect = {
-                    select(it.id)
-                    tab = Tab.CHAT
-                },
-                onProfile = { show(Dialog.PROFILE, it) },
-                onEdit = { show(Dialog.RENAME, it) },
-                onRefresh = { pool.refresh(it.id) },
-                onRefreshAll = { pool.refreshLoaded() },
-                onDelete = { show(Dialog.DELETE, it) },
-                onAdd = { dialog = Dialog.ADD },
-            )
-            Tab.TEAM -> TeamTab(
-                modifier = content,
-                team = team,
-                accounts = accounts,
-                info = pool.info::get,
-                snackbar = snackbar,
-                onOpen = ::openWithText,
-                onSettings = { tab = Tab.SETTINGS },
-            )
-            Tab.SETTINGS -> SettingsTab(
-                modifier = content.imePadding(),
-                theme = store.theme,
-                activeName = active.name,
-                updates = updates,
-                sync = sync,
-                onTheme = { dialog = Dialog.THEME },
-                onPasteLink = { dialog = Dialog.LINK },
-                onWebView = { dialog = Dialog.WEBVIEW },
-            )
         }
     }
 
@@ -475,27 +493,3 @@ private fun Context.copy(text: String): Boolean = runCatching {
     getSystemService(ClipboardManager::class.java)
         .setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
 }.isSuccess
-
-/** Tab aktif memakai ikon terisi dan berwarna; yang lain ikon garis tanpa warna. */
-@Composable
-private fun BottomTabs(current: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            indicatorColor = Color.Transparent,
-        )
-        Tab.entries.forEach { tab ->
-            val selected = tab == current
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelect(tab) },
-                icon = { Icon(painterResource(if (selected) tab.filled else tab.icon), null) },
-                label = { Text(stringResource(tab.label)) },
-                colors = colors,
-            )
-        }
-    }
-}

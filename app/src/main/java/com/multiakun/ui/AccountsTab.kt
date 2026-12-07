@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 
 package com.multiakun.ui
 
@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
@@ -24,16 +26,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +57,9 @@ import com.multiakun.R
 import com.multiakun.Status
 import kotlinx.coroutines.delay
 
+/**
+ * Kolom bertambah di layar lebar (tablet, HP terlipat terbuka): lebar minimum satu kartu 340dp.
+ */
 @Composable
 fun AccountsTab(
     modifier: Modifier,
@@ -85,43 +90,45 @@ fun AccountsTab(
         },
         modifier = modifier,
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(340.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            accounts.forEach { account ->
-                key(account.id) {
-                    AccountRow(
-                        account = account,
-                        selected = account.id == activeId,
-                        state = info(account.id),
-                        onSelect = { onSelect(account) },
-                        onProfile = { onProfile(account) },
-                        onEdit = { onEdit(account) },
-                        onRefresh = { onRefresh(account) },
-                        onDelete = { onDelete(account) },
-                    )
+            items(accounts, key = { it.id }, contentType = { "account" }) { account ->
+                AccountRow(
+                    account = account,
+                    selected = account.id == activeId,
+                    state = info(account.id),
+                    onSelect = { onSelect(account) },
+                    onProfile = { onProfile(account) },
+                    onEdit = { onEdit(account) },
+                    onRefresh = { onRefresh(account) },
+                    onDelete = { onDelete(account) },
+                )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "add") {
+                Button(
+                    onClick = onAdd,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                ) {
+                    Icon(Icons.Default.Add, null)
+                    Text(stringResource(R.string.add_account), Modifier.padding(start = 8.dp))
                 }
             }
-            Button(
-                onClick = onAdd,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp),
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
-                Icon(Icons.Default.Add, null)
-                Text(stringResource(R.string.add_account), Modifier.padding(start = 8.dp))
+            item(span = { GridItemSpan(maxLineSpan) }, contentType = "footer") {
+                Text(
+                    stringResource(R.string.unofficial),
+                    Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                stringResource(R.string.unofficial),
-                Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -175,7 +182,7 @@ private fun AccountRow(
                 )
             }
             if (state.status == Status.AVAILABLE && state.percent >= 0) {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { state.percent / 100f },
                     modifier = Modifier
                         .fillMaxWidth()
