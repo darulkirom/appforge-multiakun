@@ -6,17 +6,19 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,8 +26,12 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import com.multiakun.net.ConnectionMonitor
 import com.multiakun.net.Connectivity
+import com.multiakun.security.AppLock
+import com.multiakun.security.LocalSecurity
+import com.multiakun.security.SecurityController
 import com.multiakun.sync.SyncController
 import com.multiakun.ui.AppTheme
+import com.multiakun.ui.LockScreen
 import com.multiakun.ui.MainScreen
 import com.multiakun.ui.OfflineDialog
 import com.multiakun.ui.SplashScreen
@@ -42,11 +48,12 @@ private const val TRIM_RUNNING_CRITICAL = 15
 private const val TRIM_BACKGROUND = 40
 
 @SuppressLint("RequiresFeature")
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pool: WebViewPool? = null
     private var updates: UpdateController? = null
     private var sync: SyncController? = null
+    private var security: SecurityController? = null
     private val generation = mutableIntStateOf(0)
     private var online by mutableStateOf(true)
     private var retrying by mutableStateOf(false)
@@ -90,6 +97,12 @@ class MainActivity : ComponentActivity() {
             setContent { AppTheme { UnsupportedScreen() } }
             return
         }
+        val guard = SecurityController(this)
+        security = guard
+        // Kunci layar sudah dihapus: jangan mengunci pengguna di luar aplikasi.
+        if (guard.lock && !guard.available()) guard.setLock(false)
+        AppLock.enabled = guard.lock
+        guard.applyWindow()
         val store = AccountStore(this)
         cleanPending(store)
         val views = WebViewPool(this, store, ::chooseFile) { generation.intValue++ }
@@ -104,31 +117,35 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 var splash by rememberSaveable { mutableStateOf(coldStart) }
-                if (splash) {
-                    SplashScreen(
-                        // Halaman akun aktif dimuat selama splash tampil.
-                        loadProgress = { views.get(startId).progress },
-                        offline = !online,
-                    ) { splash = false }
-                } else {
-                    MainScreen(
-                        store = store,
-                        pool = views,
-                        updates = updater,
-                        sync = syncer,
-                        generation = generation.intValue,
-                        onThemeChange = { mode ->
-                            if (mode != store.theme) {
-                                store.theme = mode
-                                recreate()
-                            }
-                        },
-                        onExit = ::finishToBackground,
-                    )
-                    if (online) {
-                        UpdateDialogs(updater)
+                CompositionLocalProvider(LocalSecurity provides guard) {
+                    if (AppLock.enabled && AppLock.locked) {
+                        LockScreen(onAuthenticate = guard::authenticate)
+                    } else if (splash) {
+                        SplashScreen(
+                            // Halaman akun aktif dimuat selama splash tampil.
+                            loadProgress = { views.get(startId).progress },
+                            offline = !online,
+                        ) { splash = false }
                     } else {
-                        OfflineDialog(retrying) { retry(monitor) }
+                        MainScreen(
+                            store = store,
+                            pool = views,
+                            updates = updater,
+                            sync = syncer,
+                            generation = generation.intValue,
+                            onThemeChange = { mode ->
+                                if (mode != store.theme) {
+                                    store.theme = mode
+                                    recreate()
+                                }
+                            },
+                            onExit = ::finishToBackground,
+                        )
+                        if (online) {
+                            UpdateDialogs(updater)
+                        } else {
+                            OfflineDialog(retrying) { retry(monitor) }
+                        }
                     }
                 }
             }
@@ -195,6 +212,15 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppState.visible = true
+        val guard = security ?: return
+        if (!AppLock.enabled) return
+        if (!guard.available()) {
+            guard.setLock(false)
+        } else if (!AppLock.locked && AppLock.leftAt > 0 &&
+            SystemClock.elapsedRealtime() - AppLock.leftAt > AppLock.GRACE_MS
+        ) {
+            AppLock.locked = true
+        }
     }
 
     override fun onResume() {
@@ -209,6 +235,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         AppState.visible = false
+        // Dibuat ulang karena konfigurasi (mis. ganti tema) bukan meninggalkan app.
+        if (!isChangingConfigurations) AppLock.leftAt = SystemClock.elapsedRealtime()
         sync?.autoBackup()
         super.onStop()
     }

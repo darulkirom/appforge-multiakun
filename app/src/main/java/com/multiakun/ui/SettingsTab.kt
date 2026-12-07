@@ -1,6 +1,7 @@
 package com.multiakun.ui
 
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.PackageInfoCompat
 import com.multiakun.R
 import com.multiakun.ThemeMode
+import com.multiakun.security.LocalSecurity
 import com.multiakun.sync.SyncController
 import com.multiakun.update.CheckResult
 import com.multiakun.update.UpdateController
@@ -46,6 +49,8 @@ fun SettingsTab(
     onPasteLink: () -> Unit,
     onWebView: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val security = LocalSecurity.current
     val themeLabel = when (theme) {
         ThemeMode.SYSTEM -> R.string.theme_system
         ThemeMode.LIGHT -> R.string.theme_light
@@ -61,11 +66,33 @@ fun SettingsTab(
         )
         Item(stringResource(R.string.webview_info), null, onWebView)
         SyncItem(sync)
+        if (security != null) {
+            HorizontalDivider()
+            Header(R.string.section_security)
+            SwitchItem(R.string.lock_title, R.string.lock_hint, security.lock) { on ->
+                if (!security.setLock(on)) {
+                    Toast.makeText(context, R.string.lock_unavailable, Toast.LENGTH_LONG).show()
+                }
+            }
+            SwitchItem(R.string.secure_title, R.string.secure_hint, security.secure) {
+                security.setSecure(it)
+            }
+        }
         HorizontalDivider()
         Header(R.string.section_app)
         AboutItem()
         UpdateItem(updates)
     }
+}
+
+@Composable
+private fun SwitchItem(title: Int, hint: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable { onChange(!checked) },
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = { Text(stringResource(hint)) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+    )
 }
 
 /** Ketuk untuk menampilkan atau menyembunyikan info versi di bawahnya. */
