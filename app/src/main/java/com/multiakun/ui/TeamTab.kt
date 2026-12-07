@@ -1,18 +1,20 @@
 package com.multiakun.ui
 
 import android.text.format.DateFormat
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -20,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,18 +30,25 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.multiakun.Account
 import com.multiakun.AccountInfo
@@ -50,6 +60,7 @@ import com.multiakun.team.TaskStatus
 import com.multiakun.team.Team
 import com.multiakun.team.TeamController
 import com.multiakun.team.TeamRules
+import kotlinx.coroutines.launch
 import java.util.Date
 
 private sealed interface TeamDialog {
@@ -59,7 +70,19 @@ private sealed interface TeamDialog {
     data class Result(val task: Task) : TeamDialog
     data class Move(val task: Task) : TeamDialog
     data class Limited(val task: Task, val fresh: Boolean) : TeamDialog
-    data class DeleteTask(val task: Task) : TeamDialog
+}
+
+private enum class TaskFilter(val label: Int) {
+    ALL(R.string.ux_filter_all),
+    OPEN(R.string.ux_filter_open),
+    DONE(R.string.ux_filter_done),
+    ;
+
+    fun matches(task: Task): Boolean = when (this) {
+        ALL -> true
+        OPEN -> task.status != TaskStatus.DONE
+        DONE -> task.status == TaskStatus.DONE
+    }
 }
 
 @Composable
@@ -68,13 +91,18 @@ fun TeamTab(
     team: TeamController,
     accounts: List<Account>,
     info: (String) -> AccountInfo,
+    snackbar: SnackbarHostState,
     onOpen: (accountId: String, url: String, text: String, onDone: () -> Unit) -> Unit,
     onSettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // null = tim pertama terbuka; teks kosong = semua tertutup.
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf(TaskFilter.ALL) }
     var dialog by remember { mutableStateOf<TeamDialog?>(null) }
+    // Tugas yang disembunyikan sambil menunggu batas waktu urungkan.
+    var hidden by remember { mutableStateOf(setOf<Long>()) }
     val board = team.board
     val newUrl = stringResource(R.string.new_chat_url)
     val unknown = stringResource(R.string.team_unknown_account)
@@ -85,6 +113,30 @@ fun TeamTab(
         exists(id) && TeamRules.isAvailable(state.status, state.resetAt, System.currentTimeMillis())
     }
     val statusOf: @Composable (String) -> String = { id -> memberStatus(exists(id), info(id)) }
+
+    fun notify(message: Int) {
+        scope.launch {
+            snackbar.showSnackbar(context.getString(message), duration = SnackbarDuration.Long)
+        }
+    }
+
+    /** Hapus dengan kesempatan urungkan. Tanpa urungkan (atau bila layar ditinggalkan), terhapus. */
+    fun removeTask(task: Task) {
+        hidden = hidden + task.id
+        scope.launch {
+            var undone = false
+            try {
+                undone = snackbar.showSnackbar(
+                    message = context.getString(R.string.ux_task_deleted, task.title),
+                    actionLabel = context.getString(R.string.ux_undo),
+                    withDismissAction = true,
+                    duration = SnackbarDuration.Long,
+                ) == SnackbarResult.ActionPerformed
+            } finally {
+                if (undone) hidden = hidden - task.id else team.deleteTask(task.id)
+            }
+        }
+    }
 
     fun open(task: Task, fresh: Boolean) {
         val isNew = fresh || task.chatUrl.isEmpty()
@@ -115,16 +167,14 @@ fun TeamTab(
         }
     }
 
-    fun toast(message: Int) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-
     fun combine(current: Team, tasks: List<Task>) {
         val finished = tasks.filter { it.result.isNotBlank() }.sortedBy { it.id }
         if (finished.isEmpty()) {
-            toast(R.string.team_no_result)
+            notify(R.string.team_no_result)
             return
         }
         if (!exists(current.lead)) {
-            toast(R.string.team_unknown_account)
+            notify(R.string.team_unknown_account)
             return
         }
         val text = buildString {
@@ -169,26 +219,57 @@ fun TeamTab(
                 }
             }
             team.failure?.let {
-                Text(
-                    stringResource(
-                        when (it) {
-                            Failure.TOKEN -> R.string.sync_error_token
-                            Failure.NETWORK -> R.string.sync_error_network
-                            else -> R.string.sync_error_server
-                        },
-                    ),
-                    Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Row(
+                    Modifier.padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(
+                            when (it) {
+                                Failure.TOKEN -> R.string.sync_error_token
+                                Failure.NETWORK -> R.string.sync_error_network
+                                else -> R.string.sync_error_server
+                            },
+                        ),
+                        Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = { team.refresh() }) {
+                        Text(stringResource(R.string.offline_retry))
+                    }
+                }
             }
             if (team.configured && board.teams.isEmpty() && team.pending == 0) {
-                Note(R.string.team_empty)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        stringResource(R.string.team_empty),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ux_team_empty_hint),
+                        Modifier.padding(top = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(
+                        onClick = { dialog = TeamDialog.EditTeam(null) },
+                        modifier = Modifier.padding(top = 16.dp),
+                    ) { Text(stringResource(R.string.team_new)) }
+                }
             }
         }
         board.teams.forEach { current ->
             val open = expanded == current.id ||
                 (expanded == null && current.id == board.teams.first().id)
-            val tasks = TeamRules.sorted(board.tasks.filter { it.teamId == current.id })
+            val tasks = TeamRules.sorted(
+                board.tasks.filter { it.teamId == current.id && it.id !in hidden },
+            )
+            val shown = tasks.filter { filter.matches(it) }
             item(key = current.id) {
                 val ready = current.members.count { available(it) }
                 ListItem(
@@ -219,19 +300,27 @@ fun TeamTab(
                     },
                 )
                 if (open) {
-                    Column(Modifier.padding(horizontal = 16.dp)) {
-                        current.members.forEach {
-                            Text(
-                                stringResource(R.string.team_member_line, nameOf(it), statusOf(it)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    Column(
+                        Modifier.padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        current.members.forEach { id ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    nameOf(id),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (exists(id)) StatusChip(info(id))
+                            }
                         }
                     }
                     Row(
                         Modifier
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Button(onClick = { dialog = TeamDialog.EditTask(current, null) }) {
@@ -240,18 +329,33 @@ fun TeamTab(
                         OutlinedButton(
                             onClick = {
                                 val next = TeamRules.next(tasks, team.lastOpened, available)
-                                if (next == null) toast(R.string.team_no_next) else start(next)
+                                if (next == null) notify(R.string.team_no_next) else start(next)
                             },
                         ) { Text(stringResource(R.string.team_next)) }
                         OutlinedButton(onClick = { combine(current, tasks) }) {
                             Text(stringResource(R.string.team_combine))
                         }
                     }
+                    Row(
+                        Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TaskFilter.entries.forEach { option ->
+                            FilterChip(
+                                selected = filter == option,
+                                onClick = { filter = option },
+                                label = { Text(stringResource(option.label)) },
+                            )
+                        }
+                    }
+                    if (shown.isEmpty()) Note(R.string.ux_no_tasks)
                 }
-                HorizontalDivider()
+                HorizontalDivider(Modifier.padding(top = 8.dp))
             }
             if (open) {
-                items(tasks, key = { it.id }) { task ->
+                items(shown, key = { it.id }) { task ->
                     TaskCard(
                         task = task,
                         member = stringResource(
@@ -276,7 +380,7 @@ fun TeamTab(
                             R.string.team_edit_task to {
                                 dialog = TeamDialog.EditTask(current, task)
                             },
-                            R.string.team_delete_task to { dialog = TeamDialog.DeleteTask(task) },
+                            R.string.team_delete_task to { removeTask(task) },
                         ),
                     )
                 }
@@ -286,10 +390,10 @@ fun TeamTab(
 
     val close = { dialog = null }
     fun teamOf(task: Task) = board.teams.firstOrNull { it.id == task.teamId }
-    when (val shown = dialog) {
+    when (val shownDialog = dialog) {
         null -> Unit
         is TeamDialog.EditTeam -> TeamEditor(
-            team = shown.team,
+            team = shownDialog.team,
             accounts = accounts,
             unknown = unknown,
             onSave = {
@@ -300,21 +404,21 @@ fun TeamTab(
             onDismiss = close,
         )
         is TeamDialog.DeleteTeam -> ConfirmDialog(
-            message = stringResource(R.string.team_delete_confirm, shown.team.name),
+            message = stringResource(R.string.team_delete_confirm, shownDialog.team.name),
             onConfirm = {
                 close()
-                team.deleteTeam(shown.team.id)
+                team.deleteTeam(shownDialog.team.id)
             },
             onDismiss = close,
         )
         is TeamDialog.EditTask -> TaskEditor(
-            task = shown.task,
-            members = shown.team.members.filter { exists(it) }.map { it to nameOf(it) },
+            task = shownDialog.task,
+            members = shownDialog.team.members.filter { exists(it) }.map { it to nameOf(it) },
             onSave = { accountId, title, body ->
                 close()
-                val task = shown.task
+                val task = shownDialog.task
                 if (task == null) {
-                    team.createTask(shown.team.id, accountId, title, body)
+                    team.createTask(shownDialog.team.id, accountId, title, body)
                 } else {
                     val changes = buildList {
                         add("title" to title)
@@ -330,45 +434,37 @@ fun TeamTab(
             onDismiss = close,
         )
         is TeamDialog.Result -> ResultDialog(
-            task = shown.task,
+            task = shownDialog.task,
             onSave = { result, done ->
                 close()
                 val changes = buildList {
                     add("result" to result)
                     if (done) add("status" to TaskStatus.DONE.name)
                 }
-                team.updateTask(shown.task.id, *changes.toTypedArray())
+                team.updateTask(shownDialog.task.id, *changes.toTypedArray())
             },
             onDismiss = close,
         )
         is TeamDialog.Move -> MemberPicker(
-            members = teamOf(shown.task)?.members.orEmpty()
-                .filter { it != shown.task.accountId && exists(it) }
+            members = teamOf(shownDialog.task)?.members.orEmpty()
+                .filter { it != shownDialog.task.accountId && exists(it) }
                 .map { Triple(it, nameOf(it), statusOf(it)) },
             onPick = {
                 close()
-                team.updateTask(shown.task.id, "accountId" to it, "chatUrl" to "")
+                team.updateTask(shownDialog.task.id, "accountId" to it, "chatUrl" to "")
             },
             onDismiss = close,
         )
         is TeamDialog.Limited -> LimitedDialog(
             message = stringResource(
                 R.string.team_limited_message,
-                nameOf(shown.task.accountId),
-                statusOf(shown.task.accountId),
+                nameOf(shownDialog.task.accountId),
+                statusOf(shownDialog.task.accountId),
             ),
-            onMove = { dialog = TeamDialog.Move(shown.task) },
+            onMove = { dialog = TeamDialog.Move(shownDialog.task) },
             onOpen = {
                 close()
-                open(shown.task, shown.fresh)
-            },
-            onDismiss = close,
-        )
-        is TeamDialog.DeleteTask -> ConfirmDialog(
-            message = stringResource(R.string.team_delete_task_confirm, shown.task.title),
-            onConfirm = {
-                close()
-                team.deleteTask(shown.task.id)
+                open(shownDialog.task, shownDialog.fresh)
             },
             onDismiss = close,
         )
@@ -383,17 +479,12 @@ private fun TaskCard(
     onResult: () -> Unit,
     menu: List<Pair<Int, () -> Unit>>,
 ) {
-    val label = when (task.status) {
-        TaskStatus.TODO -> R.string.team_status_todo
-        TaskStatus.DOING -> R.string.team_status_doing
-        TaskStatus.DONE -> R.string.team_status_done
-    }
     Card(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 8.dp)) {
+        Column(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     task.title,
@@ -402,17 +493,21 @@ private fun TaskCard(
                 )
                 Menu(menu)
             }
-            Text(member, style = MaterialTheme.typography.bodySmall)
-            Text(
-                stringResource(label),
-                color = if (task.status == TaskStatus.DOING) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TaskStatusChip(task.status)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    member,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (task.status != TaskStatus.DONE) {
                     Button(onClick = onStart) {
                         Text(
@@ -439,6 +534,36 @@ private fun TaskCard(
                 }
             }
         }
+    }
+}
+
+/** Status tugas. Sedang dikerjakan memakai warna tersier, bukan warna kesalahan. */
+@Composable
+private fun TaskStatusChip(status: TaskStatus) {
+    val scheme = MaterialTheme.colorScheme
+    val (label, container, content) = when (status) {
+        TaskStatus.TODO -> Triple(
+            R.string.team_status_todo,
+            scheme.surfaceVariant,
+            scheme.onSurfaceVariant,
+        )
+        TaskStatus.DOING -> Triple(
+            R.string.team_status_doing,
+            scheme.tertiaryContainer,
+            scheme.onTertiaryContainer,
+        )
+        TaskStatus.DONE -> Triple(
+            R.string.team_status_done,
+            scheme.primaryContainer,
+            scheme.onPrimaryContainer,
+        )
+    }
+    Surface(shape = RoundedCornerShape(8.dp), color = container, contentColor = content) {
+        Text(
+            stringResource(label),
+            Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
