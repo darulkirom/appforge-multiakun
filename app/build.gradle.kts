@@ -41,7 +41,8 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.12.00"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
+    // Versi dipin di luar BOM: API expressive (MaterialExpressiveTheme dkk.) baru terbuka di 1.5.
+    implementation("androidx.compose.material3:material3:1.5.0")
     // Sejak Material 3 1.4 paket ikon tidak lagi ikut terbawa lewat material3.
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.9.3")
