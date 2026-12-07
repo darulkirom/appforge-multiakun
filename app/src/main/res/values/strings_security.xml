@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="section_security">Privasi dan keamanan</string>
+    <string name="lock_title">Kunci aplikasi</string>
+    <string name="lock_hint">Minta sidik jari, wajah, atau PIN saat aplikasi dibuka lagi setelah 30 detik.</string>
+    <string name="lock_unavailable">Atur kunci layar atau biometrik di pengaturan HP dulu.</string>
+    <string name="secure_title">Sembunyikan isi layar</string>
+    <string name="secure_hint">Blokir tangkapan layar dan sembunyikan pratinjau di aplikasi terbaru.</string>
+    <string name="lock_screen_title">Aplikasi terkunci</string>
+    <string name="lock_screen_body">Buka kunci untuk melihat akunmu.</string>
+    <string name="lock_unlock">Buka kunci</string>
+    <string name="lock_prompt_title">Buka Multi Akun</string>
+</resources>
