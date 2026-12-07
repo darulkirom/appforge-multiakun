@@ -42,8 +42,9 @@ jobs:
           mkdir -p app/src/main/res/raw
           /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
 
+      # Tanpa --stacktrace supaya galat kompilasi mudah dibaca di log.
       - name: Unit tests
-        run: gradle :app:testReleaseUnitTest --stacktrace
+        run: gradle :app:testReleaseUnitTest
 
       - name: Build release APK (tidak ditandatangani)
-        run: gradle :app:assembleRelease --stacktrace
+        run: gradle :app:assembleRelease
