@@ -15,12 +15,15 @@ data class Release(
     val url: String,
     val size: Long,
     val sha256: String?,
+    /** Butir catatan perubahan dari isi rilis GitHub; kosong bila rilis tanpa catatan. */
+    val notes: List<String> = emptyList(),
 )
 
 object UpdateRepository {
     private const val ASSET = "MultiAkun.apk"
     private const val CODE_BASE = 100L
     private const val TIMEOUT_MS = 15_000
+    private const val MAX_NOTES = 20
 
     /** Rilis terbaru di GitHub. Panggil di luar thread utama. */
     fun latest(context: Context): Release {
@@ -36,6 +39,7 @@ object UpdateRepository {
         }
         val json = JSONObject(body)
         val version = json.getString("tag_name").removePrefix("v")
+        val notes = parseNotes(if (json.isNull("body")) "" else json.optString("body"))
         val assets = json.getJSONArray("assets")
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
@@ -47,10 +51,20 @@ object UpdateRepository {
                 url = asset.getString("browser_download_url"),
                 size = asset.getLong("size"),
                 sha256 = digest.removePrefix("sha256:").ifEmpty { null },
+                notes = notes,
             )
         }
         throw IOException("APK tidak ada di rilis")
     }
+
+    /** Hanya baris butir ("- " atau "* "); judul dan tautan penuh dari GitHub dilewati. */
+    fun parseNotes(body: String): List<String> = body.lineSequence()
+        .map { it.trim() }
+        .filter { it.startsWith("- ") || it.startsWith("* ") }
+        .map { it.drop(2).trim() }
+        .filter { it.isNotEmpty() }
+        .take(MAX_NOTES)
+        .toList()
 
     fun open(address: String): HttpURLConnection {
         val url = URL(address)

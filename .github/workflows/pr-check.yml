@@ -28,12 +28,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.6.0'
 
       - name: Prepare Android SDK
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
 
       - name: Generate splash video
         run: |

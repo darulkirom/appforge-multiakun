@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_whats_new">Yang baru</string>
+    <string name="update_no_notes">Catatan perubahan tidak tersedia untuk versi ini.</string>
+    <string name="update_chip">Versi %1$s · %2$s</string>
+    <string name="update_note">Unduhan berjalan di latar belakang lalu dipasang. Saat dipasang, aplikasi akan tertutup.</string>
+</resources>

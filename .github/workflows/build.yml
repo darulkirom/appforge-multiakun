@@ -15,7 +15,10 @@ jobs:
     env:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
+      # Riwayat dan tag penuh dibutuhkan untuk menyusun catatan perubahan.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -24,12 +27,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.6.0'
 
       - name: Prepare Android SDK
         run: |
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
 
       - name: Generate splash video
         run: |
@@ -39,11 +42,12 @@ jobs:
           /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
           ls -l app/src/main/res/raw
 
+      # Tanpa --stacktrace supaya galat kompilasi mudah dibaca di log.
       - name: Unit tests
-        run: gradle :app:testReleaseUnitTest --stacktrace
+        run: gradle :app:testReleaseUnitTest
 
       - name: Build release APK
-        run: gradle :app:assembleRelease --stacktrace
+        run: gradle :app:assembleRelease
 
       - name: Prepare AOSP testkey
         run: |
@@ -85,8 +89,19 @@ jobs:
           path: out/MultiAkun.apk
           if-no-files-found: error
 
+      # Catatan perubahan = judul commit sejak tag rilis sebelumnya. Dibaca aplikasi dan ditampilkan
+      # di dialog update, jadi tiap baris diawali "- ".
+      - name: Release notes
+        run: |
+          PREV=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="HEAD~10..HEAD"; fi
+          git log $RANGE --no-merges --pretty='- %s' | head -20 > notes.md || true
+          if [ ! -s notes.md ]; then echo "- Perbaikan dan peningkatan." > notes.md; fi
+          cat notes.md
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.4.${{ github.run_number }}
+          body_path: notes.md
           files: out/MultiAkun.apk
