@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="theme_mode">Mode</string>
+    <string name="theme_dynamic">Warna dinamis (Material You)</string>
+    <string name="theme_dynamic_hint">Warna mengikuti wallpaper. Perlu Android 12 ke atas.</string>
+    <string name="theme_dynamic_short">Warna dinamis</string>
+    <string name="theme_accent">Warna aksen</string>
+    <string name="theme_accent_off">Aktif saat warna dinamis dimatikan.</string>
+    <string name="theme_amoled">Hitam pekat (AMOLED)</string>
+    <string name="theme_amoled_hint">Latar hitam murni saat mode gelap.</string>
+    <string name="theme_amoled_short">AMOLED</string>
+
+    <string name="palette_violet">Ungu</string>
+    <string name="palette_blue">Biru</string>
+    <string name="palette_teal">Hijau toska</string>
+    <string name="palette_green">Hijau</string>
+    <string name="palette_orange">Oranye</string>
+    <string name="palette_rose">Merah muda</string>
+</resources>

@@ -3,8 +3,10 @@ package com.multiakun.ui
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,10 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,37 +53,66 @@ fun SettingsTab(
 ) {
     val context = LocalContext.current
     val security = LocalSecurity.current
+    val appearance by ThemeState.state(context)
     val themeLabel = when (theme) {
         ThemeMode.SYSTEM -> R.string.theme_system
         ThemeMode.LIGHT -> R.string.theme_light
         ThemeMode.DARK -> R.string.theme_dark
     }
-    Column(modifier.verticalScroll(rememberScrollState())) {
-        Header(R.string.section_display)
-        Item(stringResource(R.string.theme), stringResource(themeLabel), onTheme)
-        Item(
-            stringResource(R.string.paste_link),
-            stringResource(R.string.paste_link_for, activeName),
-            onPasteLink,
-        )
-        Item(stringResource(R.string.webview_info), null, onWebView)
-        SyncItem(sync)
+    val accent = if (appearance.dynamic && dynamicSupported) {
+        stringResource(R.string.theme_dynamic_short)
+    } else {
+        stringResource(appearance.palette.labelRes())
+    }
+    val amoled = if (appearance.amoled) " · " + stringResource(R.string.theme_amoled_short) else ""
+    val themeSummary = stringResource(themeLabel) + " · " + accent + amoled
+    Column(
+        modifier
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp),
+    ) {
+        Section(R.string.section_display) {
+            Item(stringResource(R.string.theme), themeSummary, onTheme)
+            Item(
+                stringResource(R.string.paste_link),
+                stringResource(R.string.paste_link_for, activeName),
+                onPasteLink,
+            )
+            Item(stringResource(R.string.webview_info), null, onWebView)
+            SyncItem(sync)
+        }
         if (security != null) {
-            HorizontalDivider()
-            Header(R.string.section_security)
-            SwitchItem(R.string.lock_title, R.string.lock_hint, security.lock) { on ->
-                if (!security.setLock(on)) {
-                    Toast.makeText(context, R.string.lock_unavailable, Toast.LENGTH_LONG).show()
+            Section(R.string.section_security) {
+                SwitchItem(R.string.lock_title, R.string.lock_hint, security.lock) { on ->
+                    if (!security.setLock(on)) {
+                        Toast.makeText(context, R.string.lock_unavailable, Toast.LENGTH_LONG).show()
+                    }
+                }
+                SwitchItem(R.string.secure_title, R.string.secure_hint, security.secure) {
+                    security.setSecure(it)
                 }
             }
-            SwitchItem(R.string.secure_title, R.string.secure_hint, security.secure) {
-                security.setSecure(it)
-            }
         }
-        HorizontalDivider()
-        Header(R.string.section_app)
-        AboutItem()
-        UpdateItem(updates)
+        Section(R.string.section_app) {
+            AboutItem()
+            UpdateItem(updates)
+        }
+    }
+}
+
+/** Kelompok pengaturan dalam kartu bersudut besar di atas latar wadah, gaya expressive. */
+@Composable
+private fun Section(title: Int, content: @Composable ColumnScope.() -> Unit) {
+    Header(title)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(content = content)
     }
 }
 
@@ -178,7 +209,7 @@ private fun UpdateItem(updates: UpdateController) {
 private fun Header(title: Int) {
     Text(
         stringResource(title),
-        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.padding(start = 28.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
         color = MaterialTheme.colorScheme.primary,
         style = MaterialTheme.typography.titleSmall,
     )
