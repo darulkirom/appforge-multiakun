@@ -32,8 +32,9 @@ jobs:
 
       - name: Prepare Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-37" "build-tools;36.0.0" > /dev/null || echo "sdkmanager dilewati"
 
       - name: Generate splash video
         run: |
@@ -42,9 +43,9 @@ jobs:
           mkdir -p app/src/main/res/raw
           /usr/bin/python3 tools/make_splash.py app/src/main/res/raw/splash.mp4
 
-      # Tanpa --stacktrace supaya galat kompilasi mudah dibaca di log.
+      # AGP 9 hanya mengaktifkan tes unit untuk build type debug.
       - name: Unit tests
-        run: gradle :app:testReleaseUnitTest
+        run: gradle :app:testDebugUnitTest
 
       - name: Build release APK (tidak ditandatangani)
         run: gradle :app:assembleRelease
