@@ -5,9 +5,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -47,7 +45,10 @@ object ThemeState {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Gaya expressive dengan API stabil: bentuk bersudut besar, tipografi lebih tebal, dan kartu
+ * berkelompok. MaterialExpressiveTheme sendiri baru terbuka di material3 1.5 yang butuh AGP 9.1.
+ */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -59,9 +60,8 @@ fun AppTheme(content: @Composable () -> Unit) {
         else -> paletteScheme(settings.palette.hue, dark)
     }
     val colors = if (dark && settings.amoled) base.toAmoled() else base
-    MaterialExpressiveTheme(
+    MaterialTheme(
         colorScheme = colors,
-        motionScheme = MotionScheme.expressive(),
         shapes = ExpressiveShapes,
         typography = expressiveTypography(),
         content = content,
