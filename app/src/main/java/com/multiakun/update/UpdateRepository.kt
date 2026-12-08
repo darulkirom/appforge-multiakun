@@ -26,14 +26,15 @@ object UpdateRepository {
     private const val MAX_NOTES = 20
     private const val HTTP_TOO_MANY = 429
 
-    private val trailingNumber = Regex("""(\d+)\D*$""")
+    private val patchNumber = Regex("""^v?\d+\.\d+\.(\d+)""")
 
     /**
-     * Kode versi dari tag rilis: angka terakhir di tag ditambah [CODE_BASE] ("v1.4.19" menjadi
-     * 119), sama dengan rumus versionCode di build. Null bila tag tak berisi angka.
+     * Kode versi dari tag rilis "major.minor.patch": patch ditambah [CODE_BASE] ("v1.4.19" menjadi
+     * 119), sama dengan rumus versionCode di build. Akhiran seperti "-rc1" diabaikan. Null bila
+     * tag bukan berbentuk major.minor.patch.
      */
     fun codeOf(tag: String): Long? =
-        trailingNumber.find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { CODE_BASE + it }
+        patchNumber.find(tag)?.groupValues?.get(1)?.toLongOrNull()?.let { CODE_BASE + it }
 
     /**
      * Rilis terbaru di GitHub. Panggil di luar thread utama. Memakai permintaan bersyarat (ETag):
