@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -30,11 +31,14 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 prefs.scheduledAt = 0
             }
             Result.success()
+        } catch (e: CancellationException) {
+            // Dibatalkan (mis. jadwal dibatalkan pengguna): bukan kegagalan. CancellationException
+            // turunan IllegalStateException, jadi harus ditangani sebelum yang lain.
+            throw e
         } catch (e: IOException) {
             if (runAttemptCount < MAX_RETRY) Result.retry() else fail(prefs, e)
-        } catch (e: SecurityException) {
-            fail(prefs, e)
-        } catch (e: IllegalStateException) {
+        } catch (e: Exception) {
+            // Termasuk JSONException, SecurityException, dan galat PackageInstaller.
             fail(prefs, e)
         }
     }
@@ -42,6 +46,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     private fun fail(prefs: UpdatePrefs, error: Exception): Result {
         prefs.scheduledAt = 0
         prefs.error = error.message ?: error.javaClass.simpleName
+        File(UpdateRepository.apkFile(applicationContext).path + ".part").delete()
         return Result.failure()
     }
 

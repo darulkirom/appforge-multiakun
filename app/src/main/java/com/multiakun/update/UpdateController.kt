@@ -24,11 +24,14 @@ import java.util.concurrent.TimeUnit
 
 enum class CheckResult { NONE, LATEST, FAILED }
 
+/** Jarak minimal antar pengecekan otomatis, dan antar dialog otomatis untuk versi yang sama. */
+private const val RECHECK_MS = 6 * 60 * 60 * 1000L
+private const val PROMPT_GAP_MS = 24 * 60 * 60 * 1000L
+
 /** Keadaan update yang dibaca layar. */
 class UpdateController(private val context: Context, private val scope: CoroutineScope) {
     private val prefs = UpdatePrefs(context)
     private val work = WorkManager.getInstance(context)
-    private var checked = false
     private var dismissed = false
 
     var available by mutableStateOf<Release?>(null)
@@ -60,6 +63,8 @@ class UpdateController(private val context: Context, private val scope: Coroutin
                 reload()
             }
         }
+        // APK lama yang sudah terpasang tidak perlu disimpan lagi.
+        scope.launch(Dispatchers.IO) { UpdateRepository.discardStale(context) }
     }
 
     fun reload() {
@@ -68,8 +73,9 @@ class UpdateController(private val context: Context, private val scope: Coroutin
         ready = prefs.needsConfirm && UpdateRepository.readyCode(context) != null
     }
 
+    /** Dipanggil tiap app tampil; hanya benar-benar memeriksa bila pengecekan terakhir sudah lama. */
     fun autoCheck() {
-        if (!checked) check(manual = false)
+        if (System.currentTimeMillis() - prefs.checkedAt >= RECHECK_MS) check(manual = false)
     }
 
     fun check(manual: Boolean) {
@@ -79,11 +85,23 @@ class UpdateController(private val context: Context, private val scope: Coroutin
             runCatching {
                 withContext(Dispatchers.IO) { UpdateRepository.latest(context) }
             }.onSuccess { release ->
-                checked = true
+                val now = System.currentTimeMillis()
+                prefs.checkedAt = now
                 if (release.code > UpdateRepository.installedCode(context)) {
                     available = release
                     result = CheckResult.NONE
-                    if (manual || (!dismissed && prefs.scheduledAt == 0L)) prompt = true
+                    // Otomatis: jangan ganggu bila sudah ditunda, dijadwalkan, atau versi yang sama
+                    // baru saja ditawarkan.
+                    val sameRecently = prefs.promptedCode == release.code &&
+                        now - prefs.promptedAt < PROMPT_GAP_MS
+                    val quiet = dismissed || prefs.scheduledAt != 0L || sameRecently
+                    if (manual || !quiet) {
+                        prompt = true
+                        if (!manual) {
+                            prefs.promptedCode = release.code
+                            prefs.promptedAt = now
+                        }
+                    }
                 } else {
                     available = null
                     result = CheckResult.LATEST
@@ -105,7 +123,8 @@ class UpdateController(private val context: Context, private val scope: Coroutin
     }
 
     fun updateNow() {
-        if (!canInstall()) return
+        // Mengulang saat unduhan berjalan akan memulainya dari nol (kebijakan REPLACE).
+        if (progress != null || !canInstall()) return
         prompt = false
         prefs.scheduledAt = 0
         enqueue(0)
@@ -114,7 +133,7 @@ class UpdateController(private val context: Context, private val scope: Coroutin
 
     /** Jadwalkan pada jam terdekat berikutnya. */
     fun schedule(hour: Int, minute: Int) {
-        if (!canInstall()) return
+        if (progress != null || !canInstall()) return
         val time = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
@@ -139,7 +158,7 @@ class UpdateController(private val context: Context, private val scope: Coroutin
         ready = false
         scope.launch(Dispatchers.IO) {
             runCatching { Installer.install(context, UpdateRepository.apkFile(context)) }
-                .onFailure { prefs.error = it.message }
+                .onFailure { prefs.error = it.message ?: it.javaClass.simpleName }
         }
     }
 

@@ -20,20 +20,26 @@ object Installer {
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0, apk.length()).use { output ->
-                apk.inputStream().use { it.copyTo(output) }
-                session.fsync(output)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { output ->
+                    apk.inputStream().use { it.copyTo(output) }
+                    session.fsync(output)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val result = PendingIntent.getBroadcast(
+                    context,
+                    id,
+                    Intent(context, InstallReceiver::class.java),
+                    flags,
+                )
+                session.commit(result.intentSender)
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val result = PendingIntent.getBroadcast(
-                context,
-                id,
-                Intent(context, InstallReceiver::class.java),
-                flags,
-            )
-            session.commit(result.intentSender)
+        } catch (e: Exception) {
+            // Sesi yang gagal dibiarkan menggantung akan terus menumpuk di sistem.
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 }
