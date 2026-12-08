@@ -195,7 +195,7 @@ fun TeamTab(
     }
 
     LazyColumn(modifier) {
-        item {
+        item(key = "header", contentType = "header") {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -270,7 +270,7 @@ fun TeamTab(
                 board.tasks.filter { it.teamId == current.id && it.id !in hidden },
             )
             val shown = tasks.filter { filter.matches(it) }
-            item(key = current.id) {
+            item(key = current.id, contentType = "team") {
                 val ready = current.members.count { available(it) }
                 ListItem(
                     modifier = Modifier.clickable { expanded = if (open) "" else current.id },
@@ -355,7 +355,7 @@ fun TeamTab(
                 HorizontalDivider(Modifier.padding(top = 8.dp))
             }
             if (open) {
-                items(shown, key = { it.id }) { task ->
+                items(shown, key = { it.id }, contentType = { "task" }) { task ->
                     TaskCard(
                         task = task,
                         member = stringResource(
