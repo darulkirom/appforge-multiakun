@@ -27,6 +27,12 @@ object AppLock {
 
     /** Lama app boleh ditinggalkan sebelum meminta autentikasi lagi. */
     const val GRACE_MS = 30_000L
+
+    /** Batas yang lebih longgar saat pengguna pergi ke tab browser dari dalam app. */
+    const val EXTERNAL_GRACE_MS = 5 * 60_000L
+
+    /** Batas untuk kembalinya app berikutnya; dikembalikan ke [GRACE_MS] setelah dipakai. */
+    var graceMs = GRACE_MS
 }
 
 val LocalSecurity = staticCompositionLocalOf<SecurityController?> { null }
