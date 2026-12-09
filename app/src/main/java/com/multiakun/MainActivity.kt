@@ -212,12 +212,15 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         AppState.visible = true
+        // Batas longgar (setelah dari tab browser) hanya berlaku untuk satu kali kembali.
+        val grace = AppLock.graceMs
+        AppLock.graceMs = AppLock.GRACE_MS
         val guard = security ?: return
         if (!AppLock.enabled) return
         if (!guard.available()) {
             guard.setLock(false)
         } else if (!AppLock.locked && AppLock.leftAt > 0 &&
-            SystemClock.elapsedRealtime() - AppLock.leftAt > AppLock.GRACE_MS
+            SystemClock.elapsedRealtime() - AppLock.leftAt > grace
         ) {
             AppLock.locked = true
         }

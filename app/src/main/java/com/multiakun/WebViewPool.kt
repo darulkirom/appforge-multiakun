@@ -3,7 +3,6 @@ package com.multiakun
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
@@ -21,6 +20,7 @@ import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.multiakun.browser.ExternalLinks
 import org.json.JSONObject
 
 enum class FillResult { FILLED, OCCUPIED, FAILED }
@@ -29,8 +29,8 @@ enum class FillResult { FILLED, OCCUPIED, FAILED }
  * Satu WebView per akun, masing-masing dengan profil (cookie dan storage) sendiri.
  *
  * Jumlah WebView yang hidup dibatasi menurut RAM perangkat ([maxLive]). Yang paling lama tidak
- * dipakai dilepas; halamannya dimuat lagi dari alamat terakhir saat akun dibuka. Akun yang sedang
- * tampil tidak pernah dilepas.
+ * dipakai dilepas; halamannya dimuat lagi dari alamat terakhir saat akun dibuka. Akun yang tampil
+ * tidak pernah dilepas.
  */
 @SuppressLint("RequiresFeature")
 class WebViewPool(
@@ -228,9 +228,10 @@ class WebViewPool(
     private fun client(id: String) = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame || isInternal(request.url)) return false
-            // Situs lain dibuka di browser agar tidak berbagi sesi akun.
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
-                .onFailure { Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show() }
+            // Situs lain dibuka di Custom Tab, bukan di WebView ini, agar tidak berbagi sesi akun.
+            if (!ExternalLinks.open(context, request.url)) {
+                Toast.makeText(context, R.string.no_app, Toast.LENGTH_SHORT).show()
+            }
             return true
         }
 
